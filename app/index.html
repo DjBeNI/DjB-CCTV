@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DjB CCTV</title>
+<style>
+  html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#05070b;color:#eef2f8;font:32px sans-serif}
+  #grid{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;flex-wrap:wrap;align-content:flex-start}
+  .tile{position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box;background:#000}
+  #grid.split .tile{width:50%;height:50%;border:2px solid #1b2433}
+  video,.tile img{width:100%;height:100%;object-fit:contain;display:block}
+  .tile img:not([src]){visibility:hidden}
+  .ime{position:absolute;left:28px;top:24px;display:flex;align-items:center;background:rgba(10,14,22,.72);padding:8px 22px;border-radius:30px;font-size:28px}
+  .ime i{width:14px;height:14px;border-radius:7px;background:#ff4d57;margin-right:14px}
+  .stanje{position:absolute;left:0;right:0;top:47%;text-align:center;color:#9fb0c8;text-shadow:0 0 6px #000}
+  #uputa{position:absolute;right:28px;bottom:22px;background:rgba(10,14,22,.72);color:#b8c4d8;font-size:24px;padding:8px 22px;border-radius:30px;transition:opacity .6s}
+  #sloj{position:absolute;left:30px;top:30px;bottom:30px;width:860px;box-sizing:border-box;background:rgba(14,19,29,.96);border:1px solid #263248;border-radius:24px;box-shadow:0 20px 60px rgba(0,0,0,.6);padding:34px 36px;overflow-y:auto;display:none}
+  h1{font-size:42px;margin:0 0 20px;padding-bottom:16px;border-bottom:3px solid #2f8cff}
+  .st{padding:11px 20px;margin-bottom:6px;border-radius:14px;background:#151d2c;display:flex;align-items:center;cursor:pointer}
+  .st.f{background:#2f6fe0;color:#fff}
+  .st span{flex:1}
+  .st input{font:28px sans-serif;width:360px;background:#070a11;color:#fff;border:1px solid #36445e;border-radius:10px;padding:3px 14px}
+  .st b{width:66px;font-weight:bold;color:#6fb1ff}
+  .st.f b{color:#fff}
+  .st.nosim{background:#d9801f}
+  .st em{font-style:normal;padding:0 8px;margin-left:6px;color:#6fb1ff}
+  .st.f em{color:#fff}
+  #sloj .st input{width:320px}
+  p{color:#93a2ba;font-size:24px}
+  p.poruka{color:#ffb454}
+  #sloj.prijava{left:50%;margin-left:-480px;width:960px;top:90px;bottom:90px}
+  #sloj.prijava h1{text-align:center}
+  p.potpis{text-align:center;color:#6fb1ff;margin:18px 0 6px}
+  #uvod{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,#18315a,#05070b 70%);transition:opacity .6s}
+  #uvod.nestani{opacity:0;pointer-events:none}
+  #uvod strong{font-size:110px;letter-spacing:6px;margin-top:30px}
+  #uvod small{font-size:30px;color:#93a2ba;margin-top:14px}
+  #uvod > span{font-size:36px;color:#6fb1ff;margin-top:18px}
+  #potpisSlike{position:absolute;left:24px;bottom:20px;font-size:24px;font-weight:bold;color:rgba(255,255,255,.75);text-shadow:0 0 6px #000,0 0 3px #000;pointer-events:none}
+  .tipka{display:flex;align-items:center;font-size:24px;color:#cdd7e8}
+  .tipka i{display:flex;align-items:center;justify-content:center;min-width:56px;height:24px;margin-right:12px;font-style:normal;font-weight:bold;color:#6fb1ff}
+  .tipka i.crvena,.tipka i.zelena,.tipka i.zuta{min-width:24px;width:24px;border-radius:12px;margin:0 28px 0 16px}
+  i.crvena{background:#e8424d}
+  i.zelena{background:#35b35a}
+  i.zuta{background:#f0c22e}
+  .okomito{display:flex;flex-direction:column}
+  .okomito .tipka{margin:5px 0}
+  #uvodUpute{margin-top:44px}
+  .vodoravno{display:flex}
+  .vodoravno .tipka{margin:0 12px;font-size:22px}
+  .vodoravno .tipka i{min-width:0;margin:0 8px 0 0}
+  .vodoravno .tipka i.crvena,.vodoravno .tipka i.zelena,.vodoravno .tipka i.zuta{width:20px;height:20px}
+</style>
+</head>
+<body>
+<div id="grid"></div>
+<div id="uputa">◀ ▶ switch camera &nbsp; OK menu</div>
+<div id="potpisSlike">ByDjBeNI</div>
+<div id="sloj"></div>
+<div id="uvod">
+  <svg width="260" height="200" viewBox="0 0 260 200">
+    <rect x="20" y="40" width="170" height="84" rx="20" fill="#eef2f8"/>
+    <circle cx="150" cy="82" r="30" fill="#18315a"/><circle cx="150" cy="82" r="15" fill="#2f8cff"/>
+    <circle cx="48" cy="62" r="8" fill="#ff4d57"/>
+    <path d="M190 62 L236 46 V118 L190 102 Z" fill="#aebbd0"/>
+    <path d="M78 124 L66 160 H36 V176 H118 V160 H92 L104 124 Z" fill="#aebbd0"/>
+  </svg>
+  <strong>DjB CCTV</strong>
+  <small>unofficial client for Reolink NVRs</small>
+  <span>app by DjBeNI</span>
+  <div id="uvodUpute"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
