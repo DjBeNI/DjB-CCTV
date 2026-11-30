@@ -1,0 +1,844 @@
+'use strict';
+var API = 'ws://127.0.0.1:1984/api/ws?src=';
+var CTL = 'sh /media/developer/djbcctv/ctl.sh ';
+var PORT = 9100;           // split: frames for tile N are served on port 9100+N
+var POTPIS = 'DjB CCTV · app by DjBeNI';
+var CRVENA = 403, ZELENA = 404, ZUTA = 405;   // webOS colour keys
+var MAX = 4, MAX_NVR = 9, MAX_KANALA = 36;
+
+var TEKST = {
+  en: {
+    tCrvena: 'Split screen',
+    tZelena: 'Settings',
+    tZuta: 'Rename camera',
+    tStrelice: 'Switch camera',
+    tOk: 'Menu',
+    tNatrag: 'Back',
+    upute: 'Remote buttons',
+    preimenuj: 'Rename camera',
+    preimenujPomoc: 'Type the name and press OK. Empty = default name.',
+    opis: 'unofficial client for Reolink NVRs',
+    uputa: '◀ ▶ switch camera    OK menu',
+    kamera: 'Camera',
+    lokacija: 'Location',
+    nepoznata: 'unknown error',
+    servis: 'Service did not start: ',
+    spajanje: 'Connecting…',
+    format: 'The TV does not support this format: ',
+    opet: 'Retrying…',
+    kraj: 'stream ended',
+    nemaSlike: 'no picture',
+    kamere: 'Cameras',
+    split: 'Split screen (up to 4)',
+    postavke: 'Settings',
+    odaberi: 'Choose up to 4 cameras',
+    prikazi: 'Show selected',
+    imenaRed: 'Cameras: names and order',
+    lokacije: 'Locations (NVR)',
+    kanala: 'channels',
+    dodaj: 'Add location (NVR)',
+    naslovRed: 'Names and order',
+    pomoc: 'OK: show/hide · Right: rename · Left: move (up/down, then OK)',
+    kanal: 'Channel',
+    upisiIme: 'type a name',
+    nova: 'New location',
+    prazno: 'Leave UID or password empty to keep the current value.',
+    primjer: 'e.g. Home',
+    uidSpremljen: 'saved, ends with ',
+    uidNvr: 'UID of the NVR',
+    ista: 'unchanged',
+    naziv: 'Name',
+    korisnik: 'User',
+    lozinka: 'Password',
+    brojKanala: 'Channels',
+    spremi: 'Save',
+    prijavi: 'Sign in',
+    dobrodosli: 'Welcome to DjB CCTV',
+    prijavaOpis: 'Enter the details of your Reolink NVR. More devices can be added later in Settings.',
+    obrisi: 'Delete location',
+    siguran: 'Really delete? Press OK',
+    brisem: 'Deleting…',
+    granice: 'Channels must be between 1 and ',
+    trebaKorisnik: 'Enter a user name.',
+    trebaSve: 'A new location needs a UID and a password.',
+    spremam: 'Saving to the TV…',
+    nijeSpremljeno: 'Not saved: ',
+    jezik: 'Language: English',
+  },
+  hr: {
+    tCrvena: 'Split screen',
+    tZelena: 'Postavke',
+    tZuta: 'Preimenuj kameru',
+    tStrelice: 'Druga kamera',
+    tOk: 'Izbornik',
+    tNatrag: 'Natrag',
+    upute: 'Tipke na daljinskom',
+    preimenuj: 'Preimenuj kameru',
+    preimenujPomoc: 'Upiši ime i pritisni OK. Prazno = zadano ime.',
+    opis: 'neslužbeni klijent za Reolink NVR',
+    uputa: '◀ ▶ druga kamera    OK izbornik',
+    kamera: 'Kamera',
+    lokacija: 'Lokacija',
+    nepoznata: 'nepoznata greška',
+    servis: 'Servis se nije pokrenuo: ',
+    spajanje: 'Spajanje…',
+    format: 'TV ne podržava ovaj format: ',
+    opet: 'Pokušavam opet…',
+    kraj: 'kraj prijenosa',
+    nemaSlike: 'nema slike',
+    kamere: 'Kamere',
+    split: 'Split screen (do 4)',
+    postavke: 'Postavke',
+    odaberi: 'Odaberi do 4 kamere',
+    prikazi: 'Prikaži odabrane',
+    imenaRed: 'Kamere: imena i redoslijed',
+    lokacije: 'Lokacije (NVR)',
+    kanala: 'kanala',
+    dodaj: 'Dodaj lokaciju (NVR)',
+    naslovRed: 'Imena i redoslijed',
+    pomoc: 'OK: uključi/isključi · Desno: ime · Lijevo: premjesti (gore/dolje, pa OK)',
+    kanal: 'Kanal',
+    upisiIme: 'upiši ime',
+    nova: 'Nova lokacija',
+    prazno: 'Prazno polje UID ili lozinke ostavlja staru vrijednost.',
+    primjer: 'npr. Kuća',
+    uidSpremljen: 'upisan, završava na ',
+    uidNvr: 'UID s NVR-a',
+    ista: 'nepromijenjena',
+    naziv: 'Naziv',
+    korisnik: 'Korisnik',
+    lozinka: 'Lozinka',
+    brojKanala: 'Broj kanala',
+    spremi: 'Spremi',
+    prijavi: 'Prijavi se',
+    dobrodosli: 'Dobro došli u DjB CCTV',
+    prijavaOpis: 'Upiši podatke svog Reolink NVR-a. Dodatne uređaje možeš dodati kasnije u Postavkama.',
+    obrisi: 'Obriši lokaciju',
+    siguran: 'Sigurno obrisati? Pritisni OK',
+    brisem: 'Brišem…',
+    granice: 'Broj kanala mora biti 1 do ',
+    trebaKorisnik: 'Upiši korisnika.',
+    trebaSve: 'Za novu lokaciju trebaju UID i lozinka.',
+    spremam: 'Spremam na TV…',
+    nijeSpremljeno: 'Nije spremljeno: ',
+    jezik: 'Jezik: Hrvatski',
+  }
+};
+// interface texts in the chosen language
+function T(k) { return TEKST[post.jezik][k]; }
+
+var post = ucitaj();
+var plocice = [];
+var gledam = [];
+var zaslon = '';          // '' = video only, otherwise izbornik (menu) / split / postavke (settings) / kamere (cameras) / nvr
+var nosim = null;         // camera currently being moved
+var uredujem = 0;         // NVR being edited in the form (0 = new)
+var fokus = 0;
+var izravno = false;      // Settings opened with the green button
+var uvodVidljiv = true;
+var odabir = [];
+var greskaServisa = '';
+var cekanje = null;
+
+// a camera is identified as "n1c3": NVR 1, channel 3 (same name as in Neolink)
+function ucitaj() {
+  var p = null;
+  try { p = JSON.parse(localStorage.getItem('kamere')); } catch (e) {}
+  p = p || {};
+  p.imena = p.imena || {};
+  p.ugasene = p.ugasene || {};
+  p.nvr = p.nvr || [];
+  p.red = p.red || [];
+  if (p.jezik !== 'hr' && p.jezik !== 'en') p.jezik = /^hr/i.test(navigator.language || '') ? 'hr' : 'en';
+  p.split = p.split || [];
+  p.zadnja = p.zadnja || '';
+  return p;
+}
+function spremi() { try { localStorage.setItem('kamere', JSON.stringify(post)); } catch (e) {} }
+function nazivNvr(n) { return n.naziv || T('lokacija') + ' ' + n.id; }
+function nvr(id) { return post.nvr.filter(function (x) { return x.id === id; })[0]; }
+function dijelovi(k) { var m = /^n(\d+)c(\d+)$/.exec(k); return { nvr: Number(m[1]), kanal: Number(m[2]) }; }
+function ime(k) {
+  if (post.imena[k]) return post.imena[k];
+  var d = dijelovi(k), n = nvr(d.nvr);
+  return (post.nvr.length > 1 && n ? nazivNvr(n) + ' · ' : '') + T('kamera') + ' ' + d.kanal;
+}
+// all cameras, in the order chosen by the user
+function sve() {
+  var postoje = [];
+  post.nvr.forEach(function (n) {
+    for (var c = 1; c <= n.kanala; c++) postoje.push('n' + n.id + 'c' + c);
+  });
+  var a = post.red.filter(function (k) { return postoje.indexOf(k) >= 0; });
+  postoje.forEach(function (k) { if (a.indexOf(k) < 0) a.push(k); });
+  return a;
+}
+function koristene() {
+  var a = sve().filter(function (k) { return !post.ugasene[k]; });
+  return a.length ? a : sve().slice(0, 1);
+}
+function natpis(n) {
+  var d = el('div', 'ime');
+  d.appendChild(el('i'));
+  d.appendChild(el('span', '', ime(n)));
+  return d;
+}
+function el(tag, cls, text) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+/* ---------- services on the TV ---------- */
+var mostovi = [], zadnjiStart = 0;
+function naTv(naredba, gotovo) {
+  if (!window.PalmServiceBridge) return;
+  var m = new PalmServiceBridge();
+  mostovi.push(m);
+  if (mostovi.length > 12) mostovi.shift();
+  m.onservicecallback = function (msg) {
+    var r = {};
+    try { r = JSON.parse(msg); } catch (e) {}
+    var greska = r.returnValue === false ? (r.stderrString || r.errorText || T('nepoznata')) : '';
+    if (naredba === 'start') greskaServisa = greska ? T('servis') + greska : '';
+    if (gotovo) gotovo(greska, r.stdoutString || '');
+  };
+  m.call('luna://org.webosbrew.hbchannel.service/exec', JSON.stringify({ command: CTL + naredba }));
+}
+function pokreniServise() {
+  if (Date.now() - zadnjiStart < 15000) return;
+  zadnjiStart = Date.now();
+  naTv('start');
+}
+
+// which NVRs are stored on the TV (the password is never read back)
+function ucitajNvr(nastavi) {
+  var javljeno = false;
+  // continue even if the TV service never answers
+  function gotovo() {
+    if (javljeno) return;
+    javljeno = true;
+    nastavi();
+  }
+  if (!window.PalmServiceBridge) return gotovo();
+  setTimeout(gotovo, 8000);
+  naTv('nvr-list', function (greska, ispis) {
+    if (greska) return gotovo();
+    var popis = [];
+    ispis.split('\n').forEach(function (red) {
+      var p = red.trim().split('|');
+      if (p.length < 4) return;
+      var stari = nvr(Number(p[0]));
+      popis.push({ id: Number(p[0]), kanala: Number(p[1]), uid: p[2], korisnik: p[3],
+        naziv: stari ? stari.naziv : '' });
+    });
+    post.nvr = popis;
+    spremi();
+    gotovo();
+  });
+}
+
+/* ---------- single view ---------- */
+function Plocica(kanal) {
+  var t = this;
+  t.kanal = kanal;
+  t.gotovo = false;
+  t.dom = el('div', 'tile');
+  t.video = el('video');
+  t.video.muted = true;
+  t.video.autoplay = true;
+  t.stanje = el('div', 'stanje', T('spajanje'));
+  t.dom.appendChild(t.video);
+  t.dom.appendChild(natpis(kanal));
+  t.dom.appendChild(t.stanje);
+}
+Plocica.prototype.spoji = function () {
+  var t = this;
+  if (t.gotovo) return;
+  t.prekini();
+  var ms = new MediaSource(), red = [], sb = null;
+  t.zadnje = Date.now();
+  t.rok = 30000;
+  t.video.src = URL.createObjectURL(ms);
+  ms.addEventListener('sourceopen', function () {
+    if (t.ms !== ms) return;
+    var ws = new WebSocket(API + t.kanal);
+    t.ws = ws;
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = function () {
+      ws.send(JSON.stringify({ type: 'mse', value: 'avc1.640029,hvc1.1.6.L153.B0' }));
+    };
+    ws.onmessage = function (ev) {
+      if (t.ws !== ws) return;
+      if (typeof ev.data !== 'string') { red.push(ev.data); puni(); return; }
+      var m = JSON.parse(ev.data);
+      if (m.type === 'error') return t.ponovi(m.value);
+      if (m.type !== 'mse') return;
+      try {
+        sb = ms.addSourceBuffer(m.value);
+      } catch (e) {
+        return t.ponovi(T('format') + m.value);
+      }
+      sb.addEventListener('updateend', puni);
+    };
+    ws.onclose = function () { if (t.ws === ws) { pokreniServise(); t.ponovi(); } };
+  });
+  t.ms = ms;
+
+  function puni() {
+    if (t.ms !== ms || !sb || sb.updating) return;
+    try {
+      var b = sb.buffered;
+      if (b.length) {
+        var kraj = b.end(b.length - 1), v = t.video;
+        // stay close to live
+        if (v.currentTime < b.start(b.length - 1) || kraj - v.currentTime > 3) v.currentTime = Math.max(b.start(b.length - 1), kraj - 0.5);
+        if (kraj - b.start(0) > 20) { sb.remove(b.start(0), kraj - 10); return; }
+      }
+      if (red.length) {
+        sb.appendBuffer(red.shift());
+        t.zadnje = Date.now();
+        t.rok = 15000;
+        t.stanje.textContent = '';
+        var p = t.video.play();
+        if (p) p.catch(function () {});
+      }
+    } catch (e) {
+      t.ponovi(e.message);
+    }
+  }
+};
+Plocica.prototype.prekini = function () {
+  clearTimeout(this.timer);
+  this.timer = null;
+  this.ms = null;
+  if (this.ws) { var ws = this.ws; this.ws = null; ws.close(); }
+  if (this.video.src) URL.revokeObjectURL(this.video.src);
+  this.video.removeAttribute('src');
+  this.video.load();
+};
+Plocica.prototype.ponovi = function (razlog) {
+  var t = this;
+  if (t.gotovo || t.timer) return;
+  t.prekini();
+  t.stanje.textContent = greskaServisa || T('opet') + (razlog ? ' (' + razlog + ')' : '');
+  t.timer = setTimeout(function () { t.timer = null; t.spoji(); }, 4000);
+};
+Plocica.prototype.ugasi = function () { this.gotovo = true; this.prekini(); };
+
+/* ---------- split: a stream of still frames ---------- */
+// The TV decodes only one video in hardware, so split view draws JPEG frames made by ffmpeg.
+function Slicice(kanal, mjesto) {
+  var t = this;
+  t.kanal = kanal;
+  t.mjesto = mjesto + 1;
+  t.gotovo = false;
+  t.dom = el('div', 'tile');
+  t.slika = el('img');
+  t.stanje = el('div', 'stanje', T('spajanje'));
+  t.dom.appendChild(t.slika);
+  t.dom.appendChild(natpis(kanal));
+  t.dom.appendChild(t.stanje);
+  t.trazeno = Date.now();   // ffmpeg was already started by the "split" command
+}
+Slicice.prototype.spoji = function () {
+  var t = this;
+  if (t.gotovo) return;
+  t.prekini();
+  var ac = new AbortController(), buf = new Uint8Array(0), imaSliku = false;
+  t.ac = ac;
+  t.zadnje = Date.now();
+  t.rok = 45000;
+  function opet(razlog) {
+    if (t.ac !== ac || t.gotovo) return;
+    t.prekini();
+    if (Date.now() - t.trazeno > 6000) { t.trazeno = Date.now(); naTv('mj ' + t.mjesto + ' ' + t.kanal); pokreniServise(); }
+    if (imaSliku || razlog) t.stanje.textContent = greskaServisa || T('opet');
+    t.timer = setTimeout(function () { t.timer = null; t.spoji(); }, 1500);
+  }
+  t.opet = opet;
+  fetch('http://127.0.0.1:' + (PORT + t.mjesto) + '/', { signal: ac.signal }).then(function (r) {
+    var citac = r.body.getReader();
+    return (function citaj() {
+      return citac.read().then(function (x) {
+        if (t.ac !== ac) return;
+        if (x.done) return opet(T('kraj'));
+        var spojeno = new Uint8Array(buf.length + x.value.length);
+        spojeno.set(buf);
+        spojeno.set(x.value, buf.length);
+        buf = spojeno;
+        var zadnja = null, s;
+        while ((s = izdvoji(buf))) { zadnja = s.jpg; buf = s.ostatak; }
+        if (zadnja) {
+          imaSliku = true;
+          t.zadnje = Date.now();
+          t.rok = 12000;
+          t.prikazi(zadnja);
+        }
+        if (buf.length > 2000000) buf = new Uint8Array(0);
+        return citaj();
+      });
+    })();
+  }).catch(function () { opet(); });
+};
+// extracts one complete frame from mpjpeg: header with "Content-length", empty line, JPEG
+function izdvoji(b) {
+  for (var i = 0; i + 3 < b.length && i < 400; i++) {
+    if (b[i] === 13 && b[i + 1] === 10 && b[i + 2] === 13 && b[i + 3] === 10) {
+      var m = /content-length:\s*(\d+)/i.exec(String.fromCharCode.apply(null, b.subarray(0, i)));
+      var od = i + 4;
+      if (!m) return { jpg: null, ostatak: b.slice(od) };
+      var doo = od + Number(m[1]);
+      return b.length >= doo ? { jpg: b.slice(od, doo), ostatak: b.slice(doo) } : null;
+    }
+  }
+  return null;
+}
+Slicice.prototype.prikazi = function (jpg) {
+  var stari = this.url;
+  this.url = URL.createObjectURL(new Blob([jpg], { type: 'image/jpeg' }));
+  this.slika.onload = function () { if (stari) URL.revokeObjectURL(stari); };
+  this.slika.src = this.url;
+  this.stanje.textContent = '';
+};
+Slicice.prototype.prekini = function () {
+  clearTimeout(this.timer);
+  this.timer = null;
+  if (this.ac) { var ac = this.ac; this.ac = null; ac.abort(); }
+};
+Slicice.prototype.ugasi = function () { this.gotovo = true; this.prekini(); };
+
+setInterval(function () {
+  plocice.forEach(function (t) {
+    if (Date.now() - t.zadnje <= t.rok) return;
+    if (t.ms) t.ponovi(T('nemaSlike'));
+    else if (t.ac) t.opet(T('nemaSlike'));
+  });
+}, 2000);
+
+/* ---------- view ---------- */
+function prikazi(kanali) {
+  clearTimeout(cekanje);
+  plocice.forEach(function (t) { t.ugasi(); });
+  var grid = document.getElementById('grid');
+  grid.textContent = '';
+  var split = kanali.length > 1;
+  grid.className = split ? 'split' : '';
+  gledam = kanali;
+  naTv(split ? 'split ' + kanali.join(' ') : 'mjstop');
+  plocice = kanali.map(function (n, i) {
+    var t = split ? new Slicice(n, i) : new Plocica(n);
+    grid.appendChild(t.dom);
+    return t;
+  });
+  // short delay so that fast zapping does not open many NVR connections
+  var nove = plocice;
+  cekanje = setTimeout(function () { nove.forEach(function (t) { t.spoji(); }); }, 600);
+}
+function jedna(n) {
+  if (!n) return prijava();
+  post.zadnja = n;
+  spremi();
+  prikazi([n]);
+}
+function listaj(korak) {
+  var k = koristene(), i = k.indexOf(gledam[0]);
+  if (!k.length) return;
+  jedna(k[(i + korak + k.length) % k.length]);
+}
+
+/* ---------- menus ---------- */
+function stavke() { return document.querySelectorAll('#sloj .st'); }
+function oznaci(i) {
+  var s = stavke();
+  if (!s.length) return;
+  fokus = (i + s.length) % s.length;
+  for (var j = 0; j < s.length; j++) s[j].classList.toggle('f', j === fokus);
+  s[fokus].scrollIntoView({ block: 'nearest' });
+}
+function stavka(oznaka, tekst, akcija) {
+  var d = el('div', 'st');
+  var b = el('b', '', oznaka);
+  d.appendChild(b);
+  d.appendChild(el('span', '', tekst));
+  d.akcija = function () { if (akcija) akcija(b, d); };
+  d.onclick = function (e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'EM') return;
+    oznaci([].indexOf.call(stavke(), d));
+    d.akcija();
+  };
+  return d;
+}
+function unos(vrijednost, upute, tip) {
+  var u = el('input');
+  u.type = tip || 'text';
+  u.value = vrijednost || '';
+  u.placeholder = upute || '';
+  u.maxLength = 60;
+  return u;
+}
+// form row: OK opens the keyboard
+function polje(naslov, u) {
+  var d = stavka('✎', naslov, function () { u.focus(); });
+  d.appendChild(u);
+  return d;
+}
+function otvori(koji, fokusiraj) {
+  zaslon = koji;
+  nosim = null;
+  var s = document.getElementById('sloj');
+  s.textContent = '';
+  s.style.display = koji ? 'block' : 'none';
+  s.className = koji === 'nvr' && !post.nvr.length ? 'prijava' : '';
+  document.getElementById('uputa').style.display = s.className ? 'none' : '';
+  if (!koji) return;
+  s.scrollTop = 0;
+  ZASLONI[koji](s);
+  oznaci(fokusiraj === undefined ? fokus : fokusiraj);
+}
+
+// language row, used in Settings and on the sign-in screen
+function stavkaJezik(koji) {
+  return stavka('🌐', T('jezik'), function () {
+    post.jezik = post.jezik === 'hr' ? 'en' : 'hr';
+    spremi();
+    tekstovi();
+    // the screen is rebuilt in the new language: keep what was already typed
+    var upisano = [].map.call(document.querySelectorAll('#sloj input'), function (u) { return u.value; });
+    otvori(koji, fokus);
+    [].forEach.call(document.querySelectorAll('#sloj input'), function (u, i) { u.value = upisano[i]; });
+  });
+}
+// list of remote buttons: shown on the start screen, in Settings and over the picture
+function legenda(cls) {
+  var d = el('div', cls);
+  [['crvena', '', 'tCrvena'], ['zelena', '', 'tZelena'], ['zuta', '', 'tZuta'],
+   ['', '◀ ▶', 'tStrelice'], ['', 'OK', 'tOk'], ['', '↩', 'tNatrag']].forEach(function (x) {
+    var red = el('span', 'tipka');
+    red.appendChild(el('i', x[0], x[1]));
+    red.appendChild(el('span', '', T(x[2])));
+    d.appendChild(red);
+  });
+  return d;
+}
+// fixed texts that are part of the page itself
+function tekstovi() {
+  document.documentElement.lang = post.jezik;
+  var u = document.getElementById('uputa'), uvodne = document.getElementById('uvodUpute');
+  u.textContent = '';
+  u.appendChild(legenda('vodoravno'));
+  uvodne.textContent = '';
+  uvodne.appendChild(legenda('okomito'));
+  document.querySelector('#uvod small').textContent = T('opis');
+}
+// first start: no NVR yet, so show the sign-in screen
+function prijava() {
+  prikazi([]);
+  uredujem = 0;
+  otvori('nvr', 0);
+}
+
+var ZASLONI = {
+  izbornik: function (s) {
+    s.appendChild(el('h1', '', T('kamere')));
+    s.appendChild(stavka('▦', T('split'), otvoriSplit));
+    s.appendChild(stavka('⚙', T('postavke'), function () { izravno = false; otvori('postavke', 0); }));
+    koristene().forEach(function (k, i) {
+      s.appendChild(stavka(String(i + 1), ime(k), function () { otvori(''); jedna(k); }));
+    });
+  },
+  split: function (s) {
+    s.appendChild(el('h1', '', T('odaberi')));
+    s.appendChild(stavka('▶', T('prikazi'), pokaziOdabrane));
+    koristene().forEach(function (k) {
+      s.appendChild(stavka(odabir.indexOf(k) < 0 ? '☐' : '☑', ime(k), function (b) {
+        var i = odabir.indexOf(k);
+        if (i >= 0) odabir.splice(i, 1);
+        else if (odabir.length < MAX) odabir.push(k);
+        b.textContent = odabir.indexOf(k) < 0 ? '☐' : '☑';
+      }));
+    });
+  },
+  postavke: function (s) {
+    s.appendChild(el('h1', '', T('postavke')));
+    s.appendChild(stavka('☰', T('imenaRed'), function () { otvori('kamere', 0); }));
+    s.appendChild(el('p', '', T('lokacije')));
+    post.nvr.forEach(function (n) {
+      s.appendChild(stavka('⌂', nazivNvr(n) + ' (' + n.kanala + ' ' + T('kanala') + ')', function () {
+        uredujem = n.id;
+        otvori('nvr', 0);
+      }));
+    });
+    if (post.nvr.length < MAX_NVR) s.appendChild(stavka('+', T('dodaj'), function () {
+      uredujem = 0;
+      otvori('nvr', 0);
+    }));
+    s.appendChild(stavkaJezik('postavke'));
+    s.appendChild(el('p', '', T('upute')));
+    s.appendChild(legenda('okomito'));
+    s.appendChild(el('p', 'potpis', POTPIS));
+    s.appendChild(el('p', 'potpis', T('opis')));
+  },
+  kamere: function (s) {
+    s.appendChild(el('h1', '', T('naslovRed')));
+    s.appendChild(el('p', '', T('pomoc')));
+    sve().forEach(function (k) {
+      var d = stavka(post.ugasene[k] ? '☐' : '☑', '', function (b) {
+        if (post.ugasene[k]) delete post.ugasene[k]; else post.ugasene[k] = 1;
+        b.textContent = post.ugasene[k] ? '☐' : '☑';
+        spremi();
+      });
+      var dd = dijelovi(k);
+      d.querySelector('span').textContent = (post.nvr.length > 1 ? nazivNvr(nvr(dd.nvr)) + ' · ' : '') + T('kanal') + ' ' + dd.kanal;
+      d.kamera = k;
+      var u = unos(post.imena[k], T('upisiIme'));
+      u.oninput = function () {
+        if (u.value.trim()) post.imena[k] = u.value.trim(); else delete post.imena[k];
+        spremi();
+      };
+      d.appendChild(u);
+      [['▲', -1], ['▼', 1]].forEach(function (x) {
+        var strelica = el('em', '', x[0]);   // for the Magic Remote pointer
+        strelica.onclick = function () { premjesti(k, x[1]); };
+        d.appendChild(strelica);
+      });
+      s.appendChild(d);
+    });
+  },
+  ime: function (s) {
+    s.appendChild(el('h1', '', T('preimenuj')));
+    s.appendChild(el('p', '', T('preimenujPomoc')));
+    gledam.forEach(function (k, i) {
+      var u = unos(post.imena[k], T('upisiIme'));
+      u.oninput = function () {
+        if (u.value.trim()) post.imena[k] = u.value.trim(); else delete post.imena[k];
+        spremi();
+        // change the label without restarting the picture
+        if (plocice[i]) plocice[i].dom.querySelector('.ime span').textContent = ime(k);
+      };
+      var dd = dijelovi(k);
+      s.appendChild(polje(T('kanal') + ' ' + dd.kanal, u));
+    });
+  },
+  nvr: function (s) {
+    var n = uredujem ? nvr(uredujem) : null, prva = !post.nvr.length;
+    s.appendChild(el('h1', '', prva ? T('dobrodosli') : n ? nazivNvr(n) : T('nova')));
+    if (prva) s.appendChild(el('p', '', T('prijavaOpis')));
+    if (n) s.appendChild(el('p', '', T('prazno')));
+    var naziv = unos(n && n.naziv, T('primjer'));
+    var uid = unos('', n && n.uid ? T('uidSpremljen') + n.uid : T('uidNvr'));
+    var korisnik = unos(n ? n.korisnik : 'admin');
+    var lozinka = unos('', n ? T('ista') : '', 'password');
+    var kanala = unos(String(n ? n.kanala : 16), '', 'number');
+    s.appendChild(polje(T('naziv'), naziv));
+    s.appendChild(polje('UID', uid));
+    s.appendChild(polje(T('korisnik'), korisnik));
+    s.appendChild(polje(T('lozinka'), lozinka));
+    s.appendChild(polje(T('brojKanala'), kanala));
+    var poruka = el('p', 'poruka');
+    s.appendChild(stavka('✔', prva ? T('prijavi') : T('spremi'), function () {
+      spremiNvr(n, naziv.value.trim(), uid.value.trim(), korisnik.value.trim(), lozinka.value, Number(kanala.value), poruka);
+    }));
+    if (prva) {
+      s.appendChild(stavkaJezik('nvr'));
+      s.appendChild(el('p', 'potpis', POTPIS));
+    }
+    if (n) {
+      var siguran = false;
+      s.appendChild(stavka('✖', T('obrisi'), function (b, d) {
+        if (!siguran) { siguran = true; d.querySelector('span').textContent = T('siguran'); return; }
+        poruka.textContent = T('brisem');
+        naTv('nvr-del ' + n.id, function (greska) {
+          if (greska) { poruka.textContent = greska; return; }
+          post.nvr = post.nvr.filter(function (x) { return x.id !== n.id; });
+          ['imena', 'ugasene'].forEach(function (g) {
+            Object.keys(post[g]).forEach(function (k) { if (dijelovi(k).nvr === n.id) delete post[g][k]; });
+          });
+          spremi();
+          if (!post.nvr.length) prijava();
+          else if (zaslon === 'nvr') otvori('postavke', 0);
+        });
+      }));
+    }
+    s.appendChild(poruka);
+  }
+};
+
+function premjesti(k, korak) {
+  var a = sve(), i = a.indexOf(k), j = i + korak;
+  if (j < 0 || j >= a.length) return;
+  a.splice(i, 1);
+  a.splice(j, 0, k);
+  post.red = a;
+  spremi();
+  var nosio = nosim, sloj = document.getElementById('sloj'), pomak = sloj.scrollTop;
+  otvori('kamere', j);
+  sloj.scrollTop = pomak;
+  stavke()[j].scrollIntoView({ block: 'nearest' });
+  nosim = nosio;
+  if (nosim) stavke()[j].classList.add('nosim');
+}
+
+// quoted value for the Neolink config file
+function toml(v) {
+  return '"' + v.replace(/[\x00-\x1f]/g, '').replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+}
+function spremiNvr(n, naziv, uid, korisnik, lozinka, kanala, poruka) {
+  if (!(kanala >= 1 && kanala <= MAX_KANALA)) { poruka.textContent = T('granice') + MAX_KANALA + '.'; return; }
+  if (!korisnik) { poruka.textContent = T('trebaKorisnik'); return; }
+  if (!n && (!uid || !lozinka)) { poruka.textContent = T('trebaSve'); return; }
+  var id = n ? n.id : 1;
+  while (!n && nvr(id)) id++;
+  var redci = 'username = ' + toml(korisnik) + '\n';
+  if (lozinka) redci += 'password = ' + toml(lozinka) + '\n';
+  if (uid) redci += 'uid = ' + toml(uid.toUpperCase()) + '\n';
+  var zapis = {
+    id: id, kanala: kanala, naziv: naziv, korisnik: korisnik,
+    uid: uid ? uid.toUpperCase().slice(-4) : n.uid
+  };
+  var gotovo = function () {
+    var prva = !post.nvr.length;
+    post.nvr = post.nvr.filter(function (x) { return x.id !== id; }).concat(zapis)
+      .sort(function (a, b) { return a.id - b.id; });
+    spremi();
+    if (prva) { otvori(''); uputa(); jedna(koristene()[0]); }
+    else if (zaslon === 'nvr') otvori('postavke', 0);
+  };
+  // only the name changed: nothing to update on the TV
+  if (n && !uid && !lozinka && kanala === n.kanala && korisnik === n.korisnik) return gotovo();
+  poruka.textContent = T('spremam');
+  var b64 = btoa(unescape(encodeURIComponent(redci)));
+  naTv('nvr-save ' + id + ' ' + kanala + ' ' + b64, function (greska) {
+    if (greska) poruka.textContent = T('nijeSpremljeno') + greska;
+    else gotovo();
+  });
+}
+
+// leave Settings and show the cameras again (a split view stays a split view)
+function natragNaSliku() {
+  otvori('');
+  var k = koristene();
+  var isti = gledam.filter(function (x) { return k.indexOf(x) >= 0; });
+  if (isti.length > 1) prikazi(isti);
+  else jedna(isti[0] || (k.indexOf(post.zadnja) >= 0 ? post.zadnja : k[0]));
+}
+function pokaziOdabrane() {
+  if (!odabir.length) return;
+  post.split = koristene().filter(function (k) { return odabir.indexOf(k) >= 0; });
+  spremi();
+  otvori('');
+  prikazi(post.split);
+}
+function otvoriSplit() {
+  odabir = post.split.filter(function (k) { return koristene().indexOf(k) >= 0; });
+  otvori('split', 0);
+}
+function boja(k) {
+  if (!post.nvr.length) return;
+  if (k === CRVENA) {
+    if (zaslon === 'split') pokaziOdabrane();
+    else if (!zaslon && gledam.length > 1) jedna(koristene().indexOf(post.zadnja) >= 0 ? post.zadnja : koristene()[0]);
+    else otvoriSplit();
+  } else if (k === ZELENA) {
+    if (zaslon === 'postavke') natragNaSliku();
+    else { izravno = true; otvori('postavke', 0); }
+  } else if (k === ZUTA && gledam.length) {
+    otvori('ime', 0);
+    if (gledam.length === 1) document.querySelector('#sloj input').focus();
+  }
+}
+
+function natrag() {
+  if (zaslon === 'nvr' && !post.nvr.length) window.close();
+  else if (zaslon === 'kamere' || zaslon === 'nvr') otvori('postavke', 0);
+  else if (zaslon === 'ime') otvori('');
+  else if (zaslon === 'split') otvori('izbornik', 0);
+  else if (zaslon === 'postavke' && izravno) natragNaSliku();
+  else if (zaslon === 'postavke') {
+    otvori('izbornik', 1);
+    // refresh picture and names after leaving settings
+    var k = koristene();
+    jedna(k.indexOf(post.zadnja) >= 0 ? post.zadnja : k[0]);
+  } else if (zaslon === 'izbornik') otvori('');
+  else if (gledam.length > 1) jedna(koristene().indexOf(post.zadnja) >= 0 ? post.zadnja : koristene()[0]);
+  else { naTv('mjstop'); setTimeout(function () { window.close(); }, 400); }
+}
+
+function otvoriIzbornik() {
+  var i = koristene().indexOf(gledam[0]);
+  otvori('izbornik', i < 0 ? 0 : i + 2);
+}
+
+var uputaTimer = null;
+function uputa() {
+  var u = document.getElementById('uputa');
+  u.style.opacity = 1;
+  clearTimeout(uputaTimer);
+  uputaTimer = setTimeout(function () { u.style.opacity = 0; }, 6000);
+}
+
+function makniUvod() {
+  uvodVidljiv = false;
+  document.getElementById('uvod').className = 'nestani';
+}
+
+document.addEventListener('keydown', function (e) {
+  // the first key press only closes the start screen
+  if (uvodVidljiv) { e.preventDefault(); makniUvod(); return; }
+  uputa();
+  var k = e.keyCode, u = document.activeElement;
+  if (u && u.tagName === 'INPUT') {
+    // while typing, keys go to the field; OK/Back/up/down finish editing
+    if (k === 13 || k === 461 || k === 27 || k === 38 || k === 40) {
+      e.preventDefault();
+      u.blur();
+      if (k === 38) oznaci(fokus - 1);
+      if (k === 40) oznaci(fokus + 1);
+      // renaming one camera from the picture: OK or Back also closes the panel
+      if (zaslon === 'ime' && gledam.length === 1 && (k === 13 || k === 461 || k === 27)) otvori('');
+    }
+    return;
+  }
+  if (nosim) {
+    if (k === 38) premjesti(nosim, -1);
+    else if (k === 40) premjesti(nosim, 1);
+    else if (k === 13 || k === 37 || k === 461 || k === 27) { nosim = null; stavke()[fokus].classList.remove('nosim'); }
+  } else if (k === CRVENA || k === ZELENA || k === ZUTA) boja(k);
+  else if (k === 461 || k === 27) natrag();
+  else if (zaslon) {
+    var red = stavke()[fokus], u2 = red && red.querySelector('input');
+    if (k === 38) oznaci(fokus - 1);
+    else if (k === 40) oznaci(fokus + 1);
+    else if (k === 13) red.akcija();
+    else if (k === 39 && u2) u2.focus();
+    else if (k === 37 && zaslon === 'kamere') { nosim = red.kamera; red.classList.add('nosim'); }
+    else return;
+  } else if (k === 13) otvoriIzbornik();
+  else if (k === 37 && gledam.length === 1) listaj(-1);
+  else if (k === 39 && gledam.length === 1) listaj(1);
+  else return;
+  e.preventDefault();
+});
+document.getElementById('grid').onclick = function () { if (!zaslon) otvoriIzbornik(); };
+
+// drop all camera connections while the app is not visible
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) {
+    clearTimeout(cekanje);
+    plocice.forEach(function (t) { t.ugasi(); });
+    naTv('mjstop');
+  } else {
+    pokreniServise();
+    if (gledam.length) prikazi(gledam);
+  }
+});
+
+tekstovi();
+pokreniServise();
+ucitajNvr(function () {
+  var k = koristene();
+  jedna(k.indexOf(post.zadnja) >= 0 ? post.zadnja : k[0]);
+  uputa();
+});
+setTimeout(makniUvod, 6000);
