@@ -1,43 +1,99 @@
 # DjB CCTV
 
-An unofficial viewer for Reolink NVRs on rooted LG webOS TVs. It connects by the NVR's UID, so
-nothing extra is needed at the camera site. Not affiliated with or endorsed by Reolink or LG.
+*[Hrvatski](README.hr.md)*
 
-by DjBeNI
+Watch your Reolink NVR cameras on a rooted LG webOS TV. The app connects by the NVR's **UID**, so you can
+view a remote location without port forwarding, VPN or any extra computer.
 
-## Features
-- Single full-screen camera, switch with left/right
-- Split view of up to 4 cameras (still frames, about 8 per second)
-- Sign-in screen on first start; more locations (NVRs) can be added in Settings
-- English and Croatian interface (switch in Settings)
-- Rename, reorder and hide cameras
-- No sound; channel names are not read from the NVR
+Unofficial project, not affiliated with or endorsed by Reolink or LG. **app by DjBeNI**
+
+![Split screen](docs/screenshots/04-split-screen.jpg)
+
+*The camera pictures in all screenshots are drawn demo images.*
+
+## What it does
+- Full-screen single camera, switch with left/right
+- Split screen with up to 4 cameras, also mixed from different NVRs
+- Several locations (up to 9 NVRs, up to 36 channels each)
+- Rename, reorder and hide cameras; every NVR has its own list
+- Show or hide the camera name on the picture
+- Sign-in screen on first start, remote button help built in
+- Asks before closing
+- English and Croatian
 
 ## Remote buttons
-- Red: split screen · Green: Settings · Yellow: rename the camera on screen
-- Left/Right: switch camera · OK: menu · Back: back
+| Button | Action |
+|---|---|
+| Red | Split screen with the current camera. In split screen: choose cameras |
+| Green | Settings |
+| Yellow | Rename the camera on screen |
+| Left / Right | Previous / next camera |
+| OK | Camera list |
+| Back | Step back; on the last screen asks before closing |
 
-## Status
-Early version. Single view was tried on an LG C1 (webOS 6) with an RLN16-410 NVR.
-Split view, multiple NVRs, the sign-in screen and this build have **not** been confirmed on a real TV.
+## Tested on
+| | |
+|---|---|
+| TV | LG OLED65C11LB (C1), webOS 6.5.3-47, rooted, Homebrew Channel |
+| NVR | Reolink RLN16-410 |
+| NVR | Reolink NVS4 |
+| Computer used for installing | macOS |
+
+The author uses a Croatian build made from the same source and reports that it works. The English
+`install.sh` published here has only been run against a simulated TV, not a real one. Other TVs, webOS
+versions and NVR models are untested. Reports are welcome in Issues.
 
 ## Requirements
-- Rooted LG webOS TV with Homebrew Channel and SSH enabled
-- macOS or Linux computer on the same network
-- NVR UID, user name and password
+- A **rooted** LG webOS TV with [Homebrew Channel](https://www.webosbrew.org/) and SSH enabled.
+  It will not work without root.
+- A macOS or Linux computer on the same network as the TV (Linux is untested)
+- Your NVR's UID, user name and password
+- Internet access for the TV and the NVR
 
 ## Install
-1. Download `neolink` from this repository's Releases (or run `build-neolink.sh`) and put it next to `install.sh`.
-2. Run `bash install.sh <TV-IP>` (default SSH password on rooted TVs is `alpine`).
-3. Open **DjB CCTV** on the TV and sign in with your NVR's UID, user and password.
+1. Download this repository (**Code → Download ZIP**) and unpack it.
+2. Download `neolink` from [Releases](../../releases) and put it in the same folder as `install.sh`.
+   (Or build it yourself with `build-neolink.sh`.)
+3. On the TV, enable SSH in Homebrew Channel settings and note the TV's IP address.
+4. In a terminal, in that folder:
+   ```
+   bash install.sh 192.168.1.50
+   ```
+   Use your TV's IP. The installer asks for the TV's SSH password (the default on rooted TVs is `alpine`).
+   If asked `yes/no` about the host key, type `yes`. It downloads go2rtc and FFmpeg by itself.
+5. Open **DjB CCTV** on the TV, enter the UID, user and password, and press **Sign in**.
+
+The UID is shown in the Reolink app or on the NVR under its network information.
+
+To update, download the new version and run `install.sh` again. Your saved cameras stay.
+
+## Screenshots
+| | |
+|---|---|
+| ![Start](docs/screenshots/01-start.jpg) Start screen | ![Sign in](docs/screenshots/02-sign-in.jpg) First sign-in |
+| ![Single camera](docs/screenshots/03-single-camera.jpg) Single camera | ![Split screen](docs/screenshots/04-split-screen.jpg) Split screen |
+| ![Choose cameras](docs/screenshots/05-choose-cameras.jpg) Choose cameras | ![Camera list](docs/screenshots/06-camera-list.jpg) Camera list |
+| ![Rename](docs/screenshots/07-rename.jpg) Rename | ![Settings](docs/screenshots/08-settings.jpg) Settings |
+| ![Names and order](docs/screenshots/09-names-and-order.jpg) Names and order | ![Exit](docs/screenshots/10-exit.jpg) Exit question |
+
+## Limits
+- Live view only: no sound, no recordings, no PTZ control
+- Uses the camera sub-stream (lower resolution)
+- Split screen is a series of still frames, about 8 per second
+- Channel names are not read from the NVR
+- Connection goes through Reolink's relay service
+
+## How it works
+[Neolink](https://github.com/onemorepereira/neolink) on the TV talks to the NVR and offers local RTSP.
+[go2rtc](https://github.com/AlexxIT/go2rtc) feeds the single view; FFmpeg makes the split screen frames.
+See [THIRD_PARTY.md](THIRD_PARTY.md) for their licenses. The app itself is MIT licensed.
 
 ## Security
 - The NVR password is stored **unencrypted** on the TV (`/media/developer/djbcctv`).
 - Anyone using the TV can view the cameras; there is no PIN.
 - The helper programs run as root. Their ports listen on the TV itself only (127.0.0.1).
-- Change the default SSH password or disable SSH after installing.
+- After installing, change the default SSH password or disable SSH.
 
-## Building the app package
-`npx -p @webos-tools/cli ares-package --no-minify app`
-
-Note: identifiers inside the source code are in Croatian.
+## For developers
+Build the app package with `npx -p @webos-tools/cli ares-package --no-minify app`.
+Some identifiers in the source code are in Croatian.
