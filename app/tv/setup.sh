@@ -6,8 +6,8 @@ T=${DJB_TMP:-/tmp}
 SRC="$(cd "$(dirname "$0")" && pwd)"
 STATE="$T/djbcctv-setup.state"
 PIDF="$T/djbcctv-setup.pid"
-NEOURL="https://github.com/DjBeNI/DjB-CCTV/releases/download/v1.11.0/neolink"
-NEOSHA=5dd2184cd4895617d30cdc75e5db77c5551ecf2d5ad6f4e439a50a36d0a2bea5
+NEOURL="https://github.com/DjBeNI/DjB-CCTV/releases/download/v1.13.0/neolink"
+NEOSHA=9123ffdd26e70dc30e90dd5084b6e1c69efd55e5124fcad783585b648fe5de71
 G2URL="https://github.com/AlexxIT/go2rtc/releases/download/v1.10.0/go2rtc_linux_arm64"
 G2SHA=60cf1bd3fa7fe6fbcbcba94fc61fc628a7576b14e4b485609b68160c86900b58
 FFURL="https://registry.npmjs.org/@ffmpeg-installer/linux-arm64/-/linux-arm64-4.1.4.tgz"
@@ -16,7 +16,7 @@ FFSHA=115a825e246078acf820ea2afcaf1b3ff87f1b93f7035ecad38d3223cca55297
 
 have() { [ "$(sha256sum "$1" 2>/dev/null | cut -d' ' -f1)" = "$2" ]; }
 ready() {
-  [ -x "$D/neolink" ] && [ -x "$D/go2rtc" ] && [ -x "$D/ffmpeg" ] && [ -f "$D/.setup-1" ] &&
+  have "$D/neolink" "$NEOSHA" && [ -x "$D/neolink" ] && [ -x "$D/go2rtc" ] && [ -x "$D/ffmpeg" ] && [ -f "$D/.setup-1" ] &&
   cmp -s "$SRC/ctl.sh" "$D/ctl.sh" && cmp -s "$SRC/go2rtc.base" "$D/go2rtc.base"
 }
 running() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
