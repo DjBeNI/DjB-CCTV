@@ -1,0 +1,67 @@
+{
+  "paging": {
+    "page": 1,
+    "count": 1,
+    "maxPage": 1,
+    "itemsTotal": 1
+  },
+  "packages": [
+    {
+      "id": "com.djbeni.djbcctv",
+      "title": "DjB CCTV",
+      "iconUri": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/app/largeIcon.png",
+      "manifestUrl": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/hb/com.djbeni.djbcctv.manifest.json",
+      "manifest": {
+        "id": "com.djbeni.djbcctv",
+        "version": "1.12.0",
+        "type": "web",
+        "title": "DjB CCTV",
+        "appDescription": "Unofficial viewer for Reolink NVRs (connect by UID)",
+        "iconUri": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/app/largeIcon.png",
+        "sourceUrl": "https://github.com/DjBeNI/DjB-CCTV",
+        "rootRequired": true,
+        "ipkUrl": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/com.djbeni.djbcctv_1.12.0_all.ipk",
+        "ipkHash": {
+          "sha256": "8c0cb04f3a08b0b7ff1b9d38aae4a892ccb8cac5f8f3aaebed1321100a49b9e6"
+        },
+        "ipkSize": 95116
+      },
+      "pool": "main",
+      "category": "multimedia",
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/docs/screenshots/01-start.jpg"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/docs/screenshots/02-sign-in.jpg"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/docs/screenshots/03-single-camera.jpg"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/docs/screenshots/04-split-screen.jpg"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/docs/screenshots/05-choose-cameras.jpg"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/docs/screenshots/06-camera-list.jpg"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/docs/screenshots/07-rename.jpg"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/docs/screenshots/08-settings.jpg"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/docs/screenshots/09-names-and-order.jpg"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/docs/screenshots/10-exit.jpg"
+        }
+      ],
+      "shortDescription": "Unofficial viewer for Reolink NVRs (connect by UID)",
+      "fullDescriptionUrl": "https://github.com/DjBeNI/DjB-CCTV#readme"
+    }
+  ]
+}

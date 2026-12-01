@@ -4,7 +4,7 @@ TV="$1"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 D=/media/developer/djbcctv
 APP=com.djbeni.djbcctv
-VER=1.11.0
+VER=1.12.0
 DL="$HERE/downloads"
 G2URL="https://github.com/AlexxIT/go2rtc/releases/download/v1.10.0/go2rtc_linux_arm64"
 G2="$DL/go2rtc_linux_arm64-1.10.0"
@@ -18,7 +18,7 @@ sha() { if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum
 
 [ -n "$TV" ] || stop "Usage: bash install.sh <TV-IP>"
 [ -f "$HERE/neolink" ] || stop "Put the 'neolink' binary next to install.sh (see README)."
-for f in "$IPK" "$HERE/tv/ctl.sh" "$HERE/tv/go2rtc.base"; do [ -f "$f" ] || stop "Missing $f"; done
+for f in "$IPK" "$HERE/app/tv/ctl.sh" "$HERE/app/tv/go2rtc.base"; do [ -f "$f" ] || stop "Missing $f"; done
 
 mkdir -p "$DL"
 if [ ! -s "$G2" ]; then
@@ -44,8 +44,8 @@ echo "Copying programs..."
 send "$HERE/neolink" neolink 700
 send "$G2" go2rtc 700
 tar -xzOf "$FFTGZ" package/ffmpeg | tv "cat > $D/ffmpeg.tmp && chmod 700 $D/ffmpeg.tmp && mv $D/ffmpeg.tmp $D/ffmpeg && $D/ffmpeg -version > /dev/null" || stop "ffmpeg does not run on this TV."
-send "$HERE/tv/ctl.sh" ctl.sh 700
-send "$HERE/tv/go2rtc.base" go2rtc.base 600
+send "$HERE/app/tv/ctl.sh" ctl.sh 700
+send "$HERE/app/tv/go2rtc.base" go2rtc.base 600
 tv "sh $D/ctl.sh gen" || stop "Cannot prepare the configuration on the TV."
 
 echo "Installing the app..."
