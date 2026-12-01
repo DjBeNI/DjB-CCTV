@@ -15,6 +15,7 @@ Neslužbeni projekt, nije povezan s tvrtkama Reolink ni LG. **app by DjBeNI**
 - Jedna kamera preko cijelog ekrana, lijevo/desno za sljedeću
 - Split screen do 4 kamere, može i s različitih NVR-a
 - Više lokacija (do 9 NVR-a, do 36 kanala po NVR-u)
+- **Snimke** s NVR-a (plava tipka): izbor dana i snimke, pauza, skok ±5 min, traka napretka. Radi, ali ne jednako dobro na svakom NVR-u, vidi Ograničenja
 - Preimenovanje, redoslijed i skrivanje kamera; svaki NVR ima svoj popis
 - Ime kamere na slici se može isključiti
 - Prijava kod prvog paljenja, uz upute za daljinski
@@ -27,14 +28,15 @@ Neslužbeni projekt, nije povezan s tvrtkama Reolink ni LG. **app by DjBeNI**
 | Crvena | Split screen s trenutnom kamerom. U splitu: izbor kamera |
 | Zelena | Postavke |
 | Žuta | Preimenovanje kamere na ekranu |
-| Lijevo / desno | Prethodna / sljedeća kamera |
-| OK | Popis kamera |
+| Plava | Snimke trenutne kamere. Tijekom snimke: povratak na live |
+| Lijevo / desno | Prethodna / sljedeća kamera. Tijekom snimke: skok 5 min |
+| OK | Popis kamera. Tijekom snimke: pauza / nastavi |
 | Natrag | Korak unatrag; na kraju pita za izlaz |
 
 ## Na čemu je testirano
 - TV: LG OLED65C11LB (C1), webOS 6.5.3-47, rootan, s Homebrew Channelom
-- NVR: Reolink RLN16-410
-- NVR: Reolink NVS4
+- NVR: Reolink RLN16-410 (živa slika; snimke prespore)
+- NVR: Reolink NVS4 (snimke teku gotovo u stvarnom vremenu)
 - Instalacija s macOS računala
 
 Autor koristi hrvatsku inačicu složenu iz istog koda i potvrđuje da radi. Ovdje objavljena engleska skripta
@@ -46,8 +48,8 @@ Autor koristi hrvatsku inačicu složenu iz istog koda i potvrđuje da radi. Ovd
 - UID, korisničko ime i lozinka NVR-a
 - Internet na strani TV-a i NVR-a
 
-## Instalacija s TV-a (Homebrew Channel) - beta
-Bez računala. **Ovaj način je nov i još nije potvrđen na pravom televizoru.**
+## Instalacija s TV-a (Homebrew Channel)
+Bez računala.
 1. Homebrew Channel → Settings → **Add repository** i upiši:
    ```
    https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/hb/apps.json
@@ -69,7 +71,9 @@ Bez računala. **Ovaj način je nov i još nije potvrđen na pravom televizoru.*
 Za novu verziju samo opet pokreni `install.sh`; spremljene kamere ostaju.
 
 ## Ograničenja
-- Samo živa slika: nema zvuka, snimki ni upravljanja kamerom (PTZ)
+- Nema zvuka ni upravljanja kamerom (PTZ)
+- Snimke se s NVR-a skidaju preko interneta (relay), a brzina ovisi o NVR-u. Na NVS4 teku gotovo u stvarnom vremenu. Na RLN16-410 bile su prespore za gledanje (H.265 glavni stream, djelić potrebne brzine). Početak snimke traje oko 20 sekundi. Pauza drži vezu oko 45 sekundi, nakon toga se snimka ponovno spaja od iste minute
+- Snimke se prikazuju do 10 sličica u sekundi, bez zvuka
 - Koristi se pomoćni stream (niža rezolucija)
 - Split screen je niz sličica, oko 8 u sekundi
 - Imena kanala ne povlače se s NVR-a

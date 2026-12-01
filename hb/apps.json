@@ -13,18 +13,18 @@
       "manifestUrl": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/hb/com.djbeni.djbcctv.manifest.json",
       "manifest": {
         "id": "com.djbeni.djbcctv",
-        "version": "1.12.0",
+        "version": "1.13.0",
         "type": "web",
         "title": "DjB CCTV",
         "appDescription": "Unofficial viewer for Reolink NVRs (connect by UID)",
         "iconUri": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/app/largeIcon.png",
         "sourceUrl": "https://github.com/DjBeNI/DjB-CCTV",
         "rootRequired": true,
-        "ipkUrl": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/com.djbeni.djbcctv_1.12.0_all.ipk",
+        "ipkUrl": "https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/com.djbeni.djbcctv_1.13.0_all.ipk",
         "ipkHash": {
-          "sha256": "8c0cb04f3a08b0b7ff1b9d38aae4a892ccb8cac5f8f3aaebed1321100a49b9e6"
+          "sha256": "b373269608f85202534bc85e8698b76626ba35b357c8f645453369d640bda07d"
         },
-        "ipkSize": 95116
+        "ipkSize": 98706
       },
       "pool": "main",
       "category": "multimedia",

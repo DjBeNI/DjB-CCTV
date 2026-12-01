@@ -3,7 +3,7 @@ var API = 'ws://127.0.0.1:1984/api/ws?src=';
 var CTL = 'sh /media/developer/djbcctv/ctl.sh ';
 var PORT = 9100;           // split: frames for tile N are served on port 9100+N
 var POTPIS = 'DjB CCTV · app by DjBeNI';
-var CRVENA = 403, ZELENA = 404, ZUTA = 405;   // webOS colour keys
+var CRVENA = 403, ZELENA = 404, ZUTA = 405, PLAVA = 406;   // webOS colour keys
 var MAX = 4, MAX_NVR = 9, MAX_KANALA = 36;
 
 var TEKST = {
@@ -21,6 +21,16 @@ var TEKST = {
     tCrvenaSplit: 'Choose cameras',
     tZelena: 'Settings',
     tZuta: 'Rename camera',
+    tPlava: 'Recordings',
+    snNaslov: 'Recordings',
+    snDan: 'Day',
+    snUcitavam: 'Loading the list from the NVR…',
+    snNema: 'No recordings on this day.',
+    snGreska: 'The list could not be loaded: ',
+    snKraj: 'end of recording',
+    snUputa: '◀ ▶ day · OK play · Back close',
+    snPlay: '◀ ▶ 5 min · OK pause · Back list · Blue = live',
+    snSpajanje: 'Connecting to the recording…', snNaz: '−5 min', snNap: '+5 min', snLive: 'Live',
     tStrelice: 'Switch camera',
     tOk: 'Menu',
     tNatrag: 'Back',
@@ -89,6 +99,16 @@ var TEKST = {
     tCrvenaSplit: 'Izaberi kamere',
     tZelena: 'Postavke',
     tZuta: 'Preimenuj kameru',
+    tPlava: 'Snimke',
+    snNaslov: 'Snimke',
+    snDan: 'Dan',
+    snUcitavam: 'Učitavam popis s NVR-a…',
+    snNema: 'Nema snimki za taj dan.',
+    snGreska: 'Popis se nije učitao: ',
+    snKraj: 'kraj snimke',
+    snUputa: '◀ ▶ dan · OK pusti · Natrag zatvori',
+    snPlay: '◀ ▶ 5 min · OK pauza · Natrag popis · Plava = live',
+    snSpajanje: 'Spajam se na snimku…', snNaz: '−5 min', snNap: '+5 min', snLive: 'Live',
     tStrelice: 'Druga kamera',
     tOk: 'Izbornik',
     tNatrag: 'Natrag',
@@ -427,6 +447,13 @@ Slicice.prototype.spoji = function () {
   function opet(razlog) {
     if (t.ac !== ac || t.gotovo) return;
     t.prekini();
+    if (t.snimka) {
+      // a recording: ffmpeg only starts to listen once the NVR has sent the first data
+      t.pokusaja = (t.pokusaja || 0) + 1;
+      if (imaSliku || t.pokusaja > 40) { t.stanje.textContent = T('snKraj'); t.stanje.style.display = ''; return; }
+      t.timer = setTimeout(function () { t.timer = null; t.spoji(); }, 1500);
+      return;
+    }
     if (Date.now() - t.trazeno > 6000) { t.trazeno = Date.now(); naTv('mj ' + t.mjesto + ' ' + t.kanal); pokreniServise(); }
     if (imaSliku || razlog) t.stanje.textContent = greskaServisa || T('opet');
     t.timer = setTimeout(function () { t.timer = null; t.spoji(); }, 1500);
@@ -435,6 +462,7 @@ Slicice.prototype.spoji = function () {
   fetch('http://127.0.0.1:' + (PORT + t.mjesto) + '/', { signal: ac.signal }).then(function (r) {
     var citac = r.body.getReader();
     return (function citaj() {
+      if (t.pauza) { t.zadnje = Date.now(); return new Promise(function (r) { setTimeout(r, 200); }).then(function () { if (t.ac === ac) return citaj(); }); }
       return citac.read().then(function (x) {
         if (t.ac !== ac) return;
         if (x.done) return opet(T('kraj'));
@@ -592,7 +620,7 @@ function stavkaJezik(koji) {
 // list of remote buttons: shown at first sign-in, in Settings and over the picture
 function legenda(cls, uSplitu) {
   var d = el('div', cls);
-  [['crvena', '', 'tCrvena'], ['zelena', '', 'tZelena'], ['zuta', '', 'tZuta'],
+  [['crvena', '', 'tCrvena'], ['zelena', '', 'tZelena'], ['zuta', '', 'tZuta'], ['plava', '', 'tPlava'],
    ['', '◀ ▶', 'tStrelice'], ['', 'OK', 'tOk'], ['', '↩', 'tNatrag']].forEach(function (x) {
     if (uSplitu && x[2] === 'tStrelice') return;
     var red = el('span', 'tipka');
@@ -627,6 +655,17 @@ function prijava() {
 }
 
 var ZASLONI = {
+  snimke: function (s) {
+    s.appendChild(el('h1', '', T('snNaslov') + ': ' + ime(snKamera)));
+    s.appendChild(el('p', '', T('snDan') + ': ' + snDan + '    ' + T('snUputa')));
+    if (snPopis === null) { s.appendChild(el('p', 'snUc', T('snUcitavam') + ' ' + Math.round((Date.now() - snUcPocetak) / 1000) + ' s')); return; }
+    if (snGreska) s.appendChild(el('p', 'poruka', T('snGreska') + snGreska));
+    else if (!snPopis.length) s.appendChild(el('p', '', T('snNema')));
+    snPopis.slice().reverse().forEach(function (f) {
+      var min = Math.round((f.do - f.od) / 60);
+      s.appendChild(stavka('▶', hms(f.od) + ' – ' + hms(f.do) + '   (' + min + ' min)', function () { pokreniSnimku(f, f.od); }));
+    });
+  },
   izbornik: function (s) {
     s.appendChild(el('h1', '', T('kamere')));
     s.appendChild(stavka('▦', T('split'), function () { otvoriSplit(); splitIzIzbornika = true; }));
@@ -845,6 +884,12 @@ function brziSplit() {
 }
 function boja(k) {
   if (!post.nvr.length) return;
+  if (k === PLAVA) {
+    if (snimam || zaslon === 'snimke') izadiSnimke(true);
+    else if (!zaslon) otvoriSnimke();
+    return;
+  }
+  if (snimam || zaslon === 'snimke') return;
   if (k === CRVENA) {
     if (zaslon === 'split') pokaziOdabrane();
     else if (!zaslon && gledam.length === 1) brziSplit();
@@ -883,6 +928,7 @@ document.getElementById('izlazNe').onclick = function () { odgovorIzlaz(false); 
 document.getElementById('izlazDa').onclick = function () { odgovorIzlaz(true); };
 
 function natrag() {
+  if (zaslon === 'snimke') { izadiSnimke(true); return; }
   if (zaslon === 'nvr' && !post.nvr.length) pitajZaIzlaz();
   else if (zaslon === 'kamere' || zaslon === 'nvr') otvori('postavke', 0);
   else if (zaslon === 'ime') otvori('');
@@ -891,6 +937,157 @@ function natrag() {
   else if (zaslon === 'izbornik') otvori('');
   else if (gledam.length > 1) jedna(koristene().indexOf(post.zadnja) >= 0 ? post.zadnja : koristene()[0]);
   else pitajZaIzlaz();
+}
+
+/* ---------- recordings (experimental) ---------- */
+var snUcPocetak = 0, snUcTimer = null;
+var snKamera = '', snDan = '', snPopis = null, snGreska = '', snDat = null, snOd = 0, snT0 = 0, snimam = false, snSat = null, snSatTimer = null, snBar = null, snPun = null, snLab = null, snGumbi = null, snPoz = 0, snPrvi = false, snPauza = false, snPauzaOd = 0;
+function mmss(t) { t = Math.round(t); return p2(Math.floor(t / 60)) + ':' + p2(t % 60); }
+function p2(n) { return (n < 10 ? '0' : '') + n; }
+function hms(s) { s = Math.max(0, Math.floor(s)); return p2(Math.floor(s / 3600)) + ':' + p2(Math.floor(s / 60) % 60) + ':' + p2(s % 60); }
+function datum(d) { return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+function razberi(izlaz) {
+  var a = [];
+  String(izlaz).split('\n').forEach(function (r) {
+    var m = /^(\d\d):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)\s*$/.exec(r);
+    if (m) a.push({ od: m[1] * 3600 + m[2] * 60 + Number(m[3]), do: m[4] * 3600 + m[5] * 60 + Number(m[6]) });
+  });
+  return a;
+}
+function otvoriSnimke() {
+  if (!post.nvr.length || snimam) return;
+  snKamera = gledam[0] || koristene()[0];
+  snDan = datum(new Date());
+  clearTimeout(cekanje);
+  plocice.forEach(function (t) { t.ugasi(); });
+  ucitajSnimke(0);
+}
+function ucitajSnimke(fokusiraj) {
+  var dan = snDan, kam = snKamera;
+  snPopis = null;
+  snGreska = '';
+  snUcPocetak = Date.now();
+  clearInterval(snUcTimer);
+  snUcTimer = setInterval(function () {
+    var p = document.querySelector('.snUc');
+    if (snPopis !== null || zaslon !== 'snimke' || !p) { clearInterval(snUcTimer); return; }
+    p.textContent = T('snUcitavam') + ' ' + Math.round((Date.now() - snUcPocetak) / 1000) + ' s';
+  }, 500);
+  otvori('snimke', fokusiraj);
+  naTv('pblist ' + kam + ' ' + dan, function (greska, izlaz) {
+    if (zaslon !== 'snimke' || dan !== snDan || kam !== snKamera) return;
+    snPopis = razberi(izlaz);
+    snGreska = greska || '';
+    otvori('snimke', 1);
+  });
+}
+function pomakniDan(k) {
+  var p = snDan.split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + k), danas = new Date();
+  if (d.getTime() > danas.getTime()) return;
+  snDan = datum(d);
+  ucitajSnimke(0);
+}
+function snGumb(tekst, klik) {
+  var g = el('div', 'pbtn', tekst);
+  g.onclick = klik;
+  return g;
+}
+function snOsvjezi() {
+  var sl = plocice[0];
+  if (!snimam || !sl) return;
+  var sad = Date.now();
+  if (!snPrvi && sl.url) { snPrvi = true; snT0 = sad; }
+  if (snPrvi && !snPauza) snPoz = Math.min(snDat.do, snOd + (sad - snT0) / 1000);
+  var uk = Math.max(1, snDat.do - snDat.od), rel = Math.max(0, snPoz - snDat.od);
+  if (!snPrvi) {
+    var sek = Math.round((sad - snPocetak) / 1000);
+    if (sl.stanje.textContent.indexOf(T('snSpajanje')) === 0) sl.stanje.textContent = T('snSpajanje') + ' ' + sek + ' s';
+    snSat.textContent = '▶ ' + snDan + '  ' + hms(snPoz);
+  } else {
+    snSat.textContent = (snPauza ? '❚❚ ' : '▶ ') + snDan + '  ' + hms(snPoz);
+  }
+  snLab.textContent = mmss(rel) + ' / ' + mmss(uk);
+  snPun.style.width = Math.min(100, rel * 100 / uk) + '%';
+  snGumbi.children[1].className = 'pbtn ikona ' + (snPauza ? 'ikPlay' : 'ikPauza');
+}
+var snPocetak = 0;
+function pokreniSnimku(f, od) {
+  clearTimeout(cekanje);
+  plocice.forEach(function (t) { t.ugasi(); });
+  clearInterval(snSatTimer);
+  snDat = f; snOd = od; snPoz = od; snT0 = Date.now(); snPocetak = snT0; snPrvi = false; snPauza = false; snimam = true;
+  otvori('');
+  var grid = document.getElementById('grid');
+  grid.textContent = '';
+  grid.className = '';
+  pokaziImena();
+  var sl = new Slicice(snKamera, 4);   // port 9105
+  sl.snimka = true;
+  sl.stanje.textContent = T('snSpajanje');
+  grid.appendChild(sl.dom);
+  snSat = el('div', 'ime sat');
+  sl.dom.appendChild(snSat);
+  var kon = el('div', 'pbkon');
+  snGumbi = el('div', 'pbtns');
+  snGumbi.appendChild(snGumb('◀◀ ' + T('snNaz'), function () { pomakniSnimku(-300); }));
+  snGumbi.appendChild(snGumb('', prebaciPauzu));
+  snGumbi.appendChild(snGumb(T('snNap') + ' ▶▶', function () { pomakniSnimku(300); }));
+  var live = snGumb(' ' + T('snLive'), function () { izadiSnimke(true); });
+  live.className = 'pbtn pblive';
+  live.insertBefore(el('i', 'plava'), live.firstChild);
+  snGumbi.appendChild(live);
+  kon.appendChild(snGumbi);
+  var red = el('div', 'pbred');
+  snLab = el('div', 'pblab');
+  snBar = el('div', 'pbar');
+  snPun = el('div', 'pbpun');
+  snBar.appendChild(snPun);
+  red.appendChild(snLab);
+  red.appendChild(snBar);
+  kon.appendChild(red);
+  sl.dom.appendChild(kon);
+  plocice = [sl];
+  gledam = [snKamera];
+  document.getElementById('uputa').textContent = T('snPlay');
+  uputa();
+  var kraj = snDan + '_' + hms(f.do);
+  naTv('pbplay ' + snKamera + ' ' + snDan + '_' + hms(od) + ' ' + kraj);
+  snOsvjezi();
+  snSatTimer = setInterval(snOsvjezi, 500);
+  setTimeout(function () { if (plocice[0] === sl) sl.spoji(); }, 1500);
+}
+// pause: the app stops reading, the TV side waits behind it; after a long pause it starts again from the same place
+function prebaciPauzu() {
+  var sl = plocice[0];
+  if (!snimam || !sl || !snPrvi) return;
+  if (!snPauza) {
+    snPauza = true; snPauzaOd = Date.now(); sl.pauza = true;
+  } else if (Date.now() - snPauzaOd > 45000 || sl.stanje.textContent) {
+    pokreniSnimku(snDat, Math.min(snPoz, snDat.do - 15));
+    return;
+  } else {
+    snPauza = false; sl.pauza = false; snOd = snPoz; snT0 = Date.now();
+  }
+  snOsvjezi();
+}
+function pomakniSnimku(s) {
+  var poz = snPoz + s;
+  poz = Math.min(Math.max(poz, snDat.od), snDat.do - 15);
+  pokreniSnimku(snDat, poz);
+}
+// leave the recording (back to the list) or the whole Recordings feature (back to live)
+function izadiSnimke(naSliku) {
+  clearInterval(snSatTimer);
+  plocice.forEach(function (t) { t.ugasi(); });
+  naTv('pbstop');
+  if (snimam) {
+    snimam = false;
+    document.getElementById('grid').textContent = '';
+    uputaTekst();
+    if (!naSliku) { otvori('snimke', 1); return; }
+  }
+  otvori('');
+  if (naSliku) { zadnjiStart = 0; pokreniServise(); jedna(snKamera); }
 }
 
 function otvoriIzbornik() {
@@ -929,7 +1126,17 @@ document.addEventListener('keydown', function (e) {
     else if (k === 461 || k === 27) pitajZaIzlaz();
     return;
   }
-  uputa();
+  if (!snimam) uputa();
+  if (snimam) {
+    e.preventDefault();
+    if (k === 461 || k === 27) izadiSnimke(false);
+    else if (k === PLAVA) izadiSnimke(true);
+    else if (k === 13 || k === 415 || k === 19) prebaciPauzu();
+    else if (k === 37 || k === 412) pomakniSnimku(-300);
+    else if (k === 39 || k === 417) pomakniSnimku(300);
+    return;
+  }
+  if (zaslon === 'snimke' && (k === 37 || k === 39)) { e.preventDefault(); pomakniDan(k === 37 ? -1 : 1); return; }
   if (u && u.tagName === 'INPUT') {
     // while typing, keys go to the field; OK/Back/up/down finish editing
     if (k === 13 || k === 461 || k === 27 || k === 38 || k === 40) {
@@ -946,7 +1153,7 @@ document.addEventListener('keydown', function (e) {
     if (k === 38) premjesti(nosim, -1);
     else if (k === 40) premjesti(nosim, 1);
     else if (k === 13 || k === 37 || k === 461 || k === 27) { nosim = null; stavke()[fokus].classList.remove('nosim'); }
-  } else if (k === CRVENA || k === ZELENA || k === ZUTA) boja(k);
+  } else if (k === CRVENA || k === ZELENA || k === ZUTA || k === PLAVA) boja(k);
   else if (k === 461 || k === 27) natrag();
   else if (zaslon) {
     var red = stavke()[fokus], u2 = red && red.querySelector('input');
@@ -967,6 +1174,7 @@ document.getElementById('grid').onclick = function () { if (!zaslon) otvoriIzbor
 // drop all camera connections while the app is not visible
 document.addEventListener('visibilitychange', function () {
   if (document.hidden) {
+    if (snimam || zaslon === 'snimke') izadiSnimke(false), otvori('');
     clearTimeout(cekanje);
     plocice.forEach(function (t) { t.ugasi(); });
     if (spremno) naTv('mjstop');

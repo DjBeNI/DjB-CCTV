@@ -1,0 +1,734 @@
+diff --git a/crates/core/src/bc/de.rs b/crates/core/src/bc/de.rs
+index 853b350..b6d3a02 100644
+--- a/crates/core/src/bc/de.rs
++++ b/crates/core/src/bc/de.rs
+@@ -178,7 +178,17 @@ fn bc_modern_msg<'a>(
+ 
+         let processed_payload_buf =
+             encryption_protocol.decrypt(header.channel_id as u32, payload_buf);
+-        if context.in_bin_mode.contains(&(header.msg_num)) || in_binary {
++        let recording = matches!(header.msg_id, 14 | 15 | 16 | 142 | 143 | 144);
++        let is_binary = context.in_bin_mode.contains(&(header.msg_num)) || in_binary;
++        if recording && !is_binary {
++            payload = Some(BcPayloads::RawXml(processed_payload_buf.to_vec()));
++        } else if let (143, Some(n)) = (header.msg_id, encrypted_len) {
++            // downloads: only the first n bytes are encrypted, the rest is plain
++            let n = (n as usize).min(payload_buf.len());
++            let mut data = context.get_encrypted().decrypt(header.channel_id as u32, &payload_buf[..n]);
++            data.extend_from_slice(&payload_buf[n..]);
++            payload = Some(BcPayloads::Binary(data));
++        } else if is_binary {
+             payload = match (context.get_encrypted(), encrypted_len) {
+                 (EncryptionProtocol::FullAes { .. }, Some(encrypted_len)) => {
+                     // if if context.debug {
+diff --git a/crates/core/src/bc/ser.rs b/crates/core/src/bc/ser.rs
+index 14aa5f3..64884ba 100644
+--- a/crates/core/src/bc/ser.rs
++++ b/crates/core/src/bc/ser.rs
+@@ -97,6 +97,7 @@ fn bc_payload<W: Write>(
+             encryption_protocol.encrypt(enc_offset, &xml_bytes)
+         }
+         BcPayloads::Binary(x) => x.to_owned(),
++        BcPayloads::RawXml(x) => encryption_protocol.encrypt(enc_offset, x),
+     };
+     slice(payload_bytes)
+ }
+diff --git a/crates/core/src/bc/xml.rs b/crates/core/src/bc/xml.rs
+index 2b15c7b..92e8e9c 100644
+--- a/crates/core/src/bc/xml.rs
++++ b/crates/core/src/bc/xml.rs
+@@ -15,6 +15,8 @@ pub enum BcPayloads {
+     /// Binary payloads are received from the camera for streams and sent to the camera
+     /// for talk-back and firmware updates
+     Binary(Vec<u8>),
++    /// Hand written XML (recording search probe)
++    RawXml(Vec<u8>),
+ }
+ 
+ /// The top level BC Xml
+diff --git a/crates/core/src/bc_protocol.rs b/crates/core/src/bc_protocol.rs
+index 56e8de9..6b6d857 100644
+--- a/crates/core/src/bc_protocol.rs
++++ b/crates/core/src/bc_protocol.rs
+@@ -30,6 +30,7 @@ mod pirstate;
+ mod ptz;
+ mod pushinfo;
+ mod reboot;
++mod recordings;
+ mod resolution;
+ mod services;
+ mod siren;
+diff --git a/crates/core/src/bc_protocol/recordings.rs b/crates/core/src/bc_protocol/recordings.rs
+new file mode 100644
+index 0000000..853b717
+--- /dev/null
++++ b/crates/core/src/bc_protocol/recordings.rs
+@@ -0,0 +1,131 @@
++//! Experimental: raw recording search / download messages (probe only)
++use super::{BcCamera, Error, Result};
++use crate::bc::{model::*, xml::*};
++use tokio::time::{timeout, Duration, Instant};
++
++impl BcCamera {
++    fn raw_msg(&self, msg_id: u32, header_ch: u8, msg_num: u16, ext: bool, body: Option<&str>) -> Bc {
++        Bc {
++            meta: BcMeta {
++                msg_id,
++                channel_id: header_ch,
++                msg_num,
++                response_code: 0,
++                stream_type: 0,
++                class: 0x6414,
++            },
++            body: BcBody::ModernMsg(ModernMsg {
++                extension: ext.then(|| Extension {
++                    channel_id: Some(self.channel_id),
++                    ..Default::default()
++                }),
++                payload: body.map(|b| BcPayloads::RawXml(b.as_bytes().to_vec())),
++            }),
++        }
++    }
++
++    /// Send an XML (or empty) message and return the status code and the reply XML
++    pub async fn raw_xml(&self, msg_id: u32, header_ch: u8, ext: bool, body: Option<&str>) -> Result<(u16, String)> {
++        let connection = self.get_connection();
++        let msg_num = self.new_message_num();
++        let mut sub = connection.subscribe(msg_id, msg_num).await?;
++        sub.send(self.raw_msg(msg_id, header_ch, msg_num, ext, body)).await?;
++        let msg = timeout(Duration::from_secs(20), sub.recv())
++            .await
++            .map_err(|_| Error::Other("no reply within 20s"))??;
++        let text = match msg.body {
++            BcBody::ModernMsg(ModernMsg {
++                payload: Some(BcPayloads::RawXml(x)) | Some(BcPayloads::Binary(x)),
++                ..
++            }) => String::from_utf8_lossy(&x).into_owned(),
++            _ => String::new(),
++        };
++        Ok((msg.meta.response_code, text))
++    }
++
++    /// Start a recording download (143), collect the binary data, then stop it (144).
++    /// Returns the data and notes about every message that was not binary data.
++    pub async fn raw_download(&self, header_ch: u8, body: &str, max_bytes: usize, max_secs: u64) -> Result<(Vec<u8>, Vec<String>)> {
++        let connection = self.get_connection();
++        let msg_num = self.new_message_num();
++        let mut sub = connection.subscribe(143, msg_num).await?;
++        sub.send(self.raw_msg(143, header_ch, msg_num, true, Some(body))).await?;
++        let (mut data, mut notes, mut count) = (Vec::new(), Vec::new(), 0usize);
++        let begin = Instant::now();
++        let mut next_report = 5u64;
++        let end = begin + Duration::from_secs(max_secs);
++        loop {
++            let wait = end.saturating_duration_since(Instant::now()).min(Duration::from_secs(15));
++            let msg = match timeout(wait, sub.recv()).await {
++                Err(_) => {
++                    notes.push("stopped: time limit or no more data".to_string());
++                    break;
++                }
++                Ok(Err(e)) => {
++                    notes.push(format!("receive error: {e}"));
++                    break;
++                }
++                Ok(Ok(m)) => m,
++            };
++            count += 1;
++            if begin.elapsed().as_secs() >= next_report {
++                notes.push(format!("  {:>3} s: {} KB received ({} KB/s average)", begin.elapsed().as_secs(), data.len() / 1024, data.len() / 1024 / begin.elapsed().as_secs().max(1) as usize));
++                next_report += 5;
++            }
++            let code = msg.meta.response_code;
++            match msg.body {
++                BcBody::ModernMsg(ModernMsg { payload: Some(BcPayloads::Binary(x)), .. }) => {
++                    if count <= 3 {
++                        notes.push(format!("msg {count}: status {code}, {} binary bytes", x.len()));
++                    }
++                    data.extend_from_slice(&x);
++                }
++                BcBody::ModernMsg(ModernMsg { payload: Some(BcPayloads::RawXml(x)), .. }) => {
++                    notes.push(format!("msg {count}: status {code}, xml: {}", String::from_utf8_lossy(&x)));
++                }
++                _ => {
++                    notes.push(format!("msg {count}: status {code}, empty"));
++                    if !data.is_empty() {
++                        break;
++                    }
++                }
++            }
++            if ![200, 201, 300].contains(&code) || data.len() >= max_bytes {
++                break;
++            }
++        }
++        drop(sub);
++        let stop = self.raw_xml(144, header_ch, true, None).await;
++        notes.push(format!("messages: {count}; stop reply: {}", match stop { Ok((c, _)) => c.to_string(), Err(e) => e.to_string() }));
++        Ok((data, notes))
++    }
++
++    /// Like `raw_download` but hands every chunk of binary data to `tx` as it arrives.
++    /// Ends when the camera says it is done, the receiver is gone, or after `max_secs`.
++    pub async fn raw_download_stream(&self, header_ch: u8, body: &str, tx: tokio::sync::mpsc::Sender<Vec<u8>>, max_secs: u64) -> Result<()> {
++        let connection = self.get_connection();
++        let msg_num = self.new_message_num();
++        let mut sub = connection.subscribe(143, msg_num).await?;
++        sub.send(self.raw_msg(143, header_ch, msg_num, true, Some(body))).await?;
++        let end = Instant::now() + Duration::from_secs(max_secs);
++        loop {
++            let wait = end.saturating_duration_since(Instant::now()).min(Duration::from_secs(30));
++            let msg = match timeout(wait, sub.recv()).await {
++                Err(_) | Ok(Err(_)) => break,
++                Ok(Ok(m)) => m,
++            };
++            let code = msg.meta.response_code;
++            if let BcBody::ModernMsg(ModernMsg { payload: Some(BcPayloads::Binary(x)), .. }) = msg.body {
++                if tx.send(x).await.is_err() {
++                    break;
++                }
++            }
++            if ![200, 201].contains(&code) {
++                break;
++            }
++        }
++        drop(sub);
++        let _ = self.raw_xml(144, header_ch, true, None).await;
++        Ok(())
++    }
++}
+diff --git a/crates/core/src/bcmedia/codex.rs b/crates/core/src/bcmedia/codex.rs
+index 3523c9a..39b67e6 100644
+--- a/crates/core/src/bcmedia/codex.rs
++++ b/crates/core/src/bcmedia/codex.rs
+@@ -16,7 +16,7 @@ pub struct BcMediaCodex {
+ }
+ 
+ impl BcMediaCodex {
+-    pub(crate) fn new(strict: bool) -> Self {
++    pub fn new(strict: bool) -> Self {
+         Self {
+             strict,
+             amount_skipped: 0,
+diff --git a/crates/core/src/bcmedia/mod.rs b/crates/core/src/bcmedia/mod.rs
+index 7a61a68..aa91af7 100644
+--- a/crates/core/src/bcmedia/mod.rs
++++ b/crates/core/src/bcmedia/mod.rs
+@@ -1,4 +1,4 @@
+-pub(crate) mod codex;
++pub mod codex;
+ /// Deserlizer for BCMedia
+ pub mod de;
+ /// Structure model for BCMedia
+diff --git a/crates/core/src/test_util.rs b/crates/core/src/test_util.rs
+index 6694dcb..66d31df 100644
+--- a/crates/core/src/test_util.rs
++++ b/crates/core/src/test_util.rs
+@@ -249,6 +249,7 @@ fn md5_hex_truncated(input: &str) -> String {
+ }
+ 
+ struct Conn {
++    page: u32,
+     shared: Arc<Shared>,
+     stream: TcpStream,
+     context: BcContext,
+@@ -260,6 +261,7 @@ struct Conn {
+ impl Conn {
+     fn new(shared: Arc<Shared>, stream: TcpStream) -> Self {
+         Self {
++            page: 0,
+             shared,
+             stream,
+             context: BcContext::new_with_encryption(EncryptionProtocol::Unencrypted),
+@@ -655,9 +657,80 @@ impl Conn {
+                 }
+                 self.reply(meta, 200, None).await
+             }
++            14 | 15 | 16 | 142 | 143 | 144 => self.recordings(&msg).await,
+             _ => self.reply(meta, 400, None).await,
+         }
+     }
++
++    async fn recordings(&mut self, msg: &Bc) -> std::io::Result<()> {
++        let meta = &msg.meta;
++        let req = match &msg.body {
++            BcBody::ModernMsg(ModernMsg {
++                payload: Some(BcPayloads::RawXml(x)),
++                ..
++            }) => String::from_utf8_lossy(x).into_owned(),
++            _ => String::new(),
++        };
++        eprintln!("fake got msg {} ({} bytes, ch byte {})", meta.msg_id, req.len(), meta.channel_id);
++        let t = |tag: &str, h: u32, s: u32| format!("<{tag}><year>2026</year><month>12</month><day>1</day><hour>{h}</hour><minute>0</minute><second>{s}</second></{tag}>");
++        let reply = match meta.msg_id {
++            142 => Some("<body><DayRecords><DayRecordList><DayRecord><dayTypeList><dayType><index>0</index><type>normal</type></dayType></dayTypeList></DayRecord></DayRecordList></DayRecords></body>".to_string()),
++            14 => Some("<body><FileInfoList><FileInfo><handle>7</handle></FileInfo></FileInfoList></body>".to_string()),
++            15 => {
++                self.page += 1;
++                Some(if self.page % 2 == 1 {
++                    format!("<body><FileInfoList><FileInfo><Id>a</Id><fileSize>100</fileSize>{}{}</FileInfo><FileInfo><Id>b</Id><sizeL>200</sizeL>{}{}</FileInfo></FileInfoList></body>", t("startTime", 1, 0), t("endTime", 1, 59), t("startTime", 2, 0), t("endTime", 2, 59))
++                } else {
++                    "<body><FileInfoList></FileInfoList></body>".to_string()
++                })
++            }
++            143 => Some("<body><FileInfoList><uid>FAKEUID0000000001</uid></FileInfoList></body>".to_string()),
++            _ => None,
++        };
++        let (msg_id, channel_id, msg_num) = (meta.msg_id, meta.channel_id, meta.msg_num);
++        let mk = || BcMeta {
++            msg_id,
++            channel_id,
++            msg_num,
++            stream_type: 0,
++            response_code: 200,
++            class: 0x0000,
++        };
++        let Some(xml) = reply else {
++            return self.reply(meta, 200, None).await;
++        };
++        self.write(&Bc::new(mk(), None, Some(BcPayloads::RawXml(xml.into_bytes())))).await?;
++        if msg_id == 143 {
++            let mut media = Vec::new();
++            if let Ok(f) = std::env::var("FAKECAM_REC") {
++                // file of frames: [kind u8 'I'/'P'][len u32 LE][annex b data]...
++                let raw = std::fs::read(f).unwrap_or_default();
++                let (mut i, mut us) = (0usize, 0u32);
++                while i + 5 <= raw.len() {
++                    let len = u32::from_le_bytes([raw[i + 1], raw[i + 2], raw[i + 3], raw[i + 4]]) as usize;
++                    let data = raw[i + 5..i + 5 + len].to_vec();
++                    let frame = if raw[i] == b'I' {
++                        BcMedia::Iframe(BcMediaIframe { video_type: VideoType::H264, microseconds: us, time: Some(1_700_000_000), data })
++                    } else {
++                        BcMedia::Pframe(BcMediaPframe { video_type: VideoType::H264, microseconds: us, data })
++                    };
++                    media.extend(frame.serialize(vec![]).unwrap());
++                    us += 100_000;
++                    i += 5 + len;
++                }
++            } else {
++                media.extend_from_slice(b"1001 \0\0\000dcH264");
++                media.extend(std::iter::repeat(7u8).take(90_000));
++                media.extend_from_slice(b"01dcH264xxxx05wbyyyy");
++            }
++            for chunk in media.chunks(30_000) {
++                let ext = Extension { version: "1.1".to_string(), binary_data: Some(1), ..Default::default() };
++                self.write(&Bc::new(mk(), Some(ext), Some(BcPayloads::Binary(chunk.to_vec())))).await?;
++            }
++            self.write(&Bc::new_from_meta(mk())).await?;
++        }
++        Ok(())
++    }
+ }
+ 
+ fn motion_event(msg_num: u16, active: bool) -> Bc {
+diff --git a/src/cmdline.rs b/src/cmdline.rs
+index bc9dbfc..13d6f41 100644
+--- a/src/cmdline.rs
++++ b/src/cmdline.rs
+@@ -33,4 +33,7 @@ pub enum Command {
+     Battery(super::battery::Opt),
+     Services(super::services::Opt),
+     Users(super::users::Opt),
++    PlaybackProbe(super::playback::Opt),
++    PlaybackList(super::playback::ListOpt),
++    PlaybackStream(super::playback::StreamOpt),
+ }
+diff --git a/src/main.rs b/src/main.rs
+index 3f4d780..e7913e6 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -48,6 +48,7 @@ mod image;
+ mod mqtt;
+ mod pir;
+ mod ptz;
++mod playback;
+ mod reboot;
+ #[cfg(feature = "gstreamer")]
+ mod rtsp;
+@@ -219,6 +220,15 @@ async fn neolink_main(args: Vec<OsString>) -> Result<()> {
+             Some(Command::Services(opts)) => {
+                 services::main(opts, neo_reactor.clone()).await?;
+             }
++            Some(Command::PlaybackList(opts)) => {
++                playback::list(opts, neo_reactor.clone()).await?;
++            }
++            Some(Command::PlaybackStream(opts)) => {
++                playback::stream(opts, neo_reactor.clone()).await?;
++            }
++            Some(Command::PlaybackProbe(opts)) => {
++                playback::main(opts, neo_reactor.clone()).await?;
++            }
+             Some(Command::Users(opts)) => {
+                 users::main(opts, neo_reactor.clone()).await?;
+             }
+diff --git a/src/playback/mod.rs b/src/playback/mod.rs
+new file mode 100644
+index 0000000..c186e49
+--- /dev/null
++++ b/src/playback/mod.rs
+@@ -0,0 +1,367 @@
++//! Experimental probe: can recordings be listed and downloaded over this connection?
++//! Read only. Prints a report; the downloaded data is analysed in memory and thrown away.
++use crate::common::NeoReactor;
++use anyhow::{Context, Result};
++use clap::Parser;
++use neolink_core::bc_protocol::BcCamera;
++
++/// Probe the recordings of one channel
++#[derive(Parser, Debug)]
++pub struct Opt {
++    /// Camera name in the config
++    pub camera: String,
++    /// Today's date, YYYY-MM-DD
++    #[arg(long)]
++    pub today: String,
++    /// Channel, starting at 0 (the same as channel_id in the config)
++    #[arg(long, default_value_t = 0)]
++    pub channel: u8,
++}
++
++type Time = (u32, u32, u32, u32, u32, u32);
++
++fn xml_time(tag: &str, t: Time) -> String {
++    format!(
++        "<{tag}>\n<year>{}</year>\n<month>{}</month>\n<day>{}</day>\n<hour>{}</hour>\n<minute>{}</minute>\n<second>{}</second>\n</{tag}>\n",
++        t.0, t.1, t.2, t.3, t.4, t.5
++    )
++}
++fn range(a: Time, b: Time) -> String {
++    format!("{}{}", xml_time("startTime", a), xml_time("endTime", b))
++}
++fn body(inner: String) -> String {
++    format!("<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n{inner}</body>\n")
++}
++fn tags<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
++    let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
++    xml.split(open.as_str())
++        .skip(1)
++        .filter_map(|p| p.find(close.as_str()).map(|i| &p[..i]))
++        .collect()
++}
++fn num(xml: &str, tag: &str) -> u32 {
++    tags(xml, tag).first().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
++}
++fn time_of(block: &str, tag: &str) -> Option<Time> {
++    let t = *tags(block, tag).first()?;
++    Some((num(t, "year"), num(t, "month"), num(t, "day"), num(t, "hour"), num(t, "minute"), num(t, "second")))
++}
++/// never print the UID
++fn clean(s: &str) -> String {
++    let mut out = s.to_string();
++    for tag in ["uid", "UID"] {
++        for v in tags(s, tag) {
++            if !v.is_empty() {
++                out = out.replace(v, "***");
++            }
++        }
++    }
++    out
++}
++fn short(s: &str) -> String {
++    clean(s).chars().take(2500).collect()
++}
++
++static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++macro_rules! say {
++    ($($t:tt)*) => { if !QUIET.load(std::sync::atomic::Ordering::Relaxed) { println!($($t)*); } };
++}
++
++const LAST_DAY: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
++
++/// Days of one month that have recordings
++async fn days(cam: &BcCamera, ch: u8, uid: &str, year: u32, month: u32) -> Vec<u32> {
++    let last = LAST_DAY[(month - 1) as usize];
++    let xml = body(format!(
++        "<DayRecords version=\"1.1\">\n{}<DayRecordList>\n<DayRecord>\n<index>0</index>\n<channelId>{ch}</channelId>{uid}\n</DayRecord>\n</DayRecordList>\n</DayRecords>\n",
++        range((year, month, 1, 0, 0, 0), (year, month, last, 23, 59, 59))
++    ));
++    match cam.raw_xml(142, 250, false, Some(&xml)).await {
++        Ok((code, reply)) => {
++            say!("[days {year}-{month:02}] status {code}\n{}", short(&reply));
++            tags(&reply, "dayType").iter().map(|d| num(d, "index")).collect()
++        }
++        Err(e) => {
++            say!("[days {year}-{month:02}] error: {e}");
++            vec![]
++        }
++    }
++}
++
++/// Files of one day: (name, start, end, bytes)
++async fn files(cam: &BcCamera, ch: u8, uid: &str, day: (u32, u32, u32)) -> Vec<(String, Time, Time, u64)> {
++    let (y, m, d) = day;
++    let open = body(format!(
++        "<FileInfoList version=\"1.1\">\n<FileInfo>{uid}\n<searchAITrack>1</searchAITrack>\n<channelId>{ch}</channelId>\n<logicChnBitmap>255</logicChnBitmap>\n<streamType>subStream</streamType>\n<recordType>manual, sched, io, md, people, face, vehicle, dog_cat, visitor, other, package, crossline, intrusion, loitering, legacy, loss</recordType>\n{}</FileInfo>\n</FileInfoList>\n",
++        range((y, m, d, 0, 0, 0), (y, m, d, 23, 59, 59))
++    ));
++    let mut out = vec![];
++    let handle = match cam.raw_xml(14, 250, false, Some(&open)).await {
++        Ok((code, reply)) => {
++            say!("[open search {y}-{m:02}-{d:02}] status {code}\n{}", short(&reply));
++            match tags(&reply, "handle").first() {
++                Some(h) => h.to_string(),
++                None => return out,
++            }
++        }
++        Err(e) => {
++            say!("[open search] error: {e}");
++            return out;
++        }
++    };
++    let next = body(format!(
++        "<FileInfoList version=\"1.1\">\n<FileInfo>\n<channelId>{ch}</channelId>{uid}\n<searchAITrack>1</searchAITrack>\n<handle>{handle}</handle>\n</FileInfo>\n</FileInfoList>\n"
++    ));
++    for page in 0..100 {
++        match cam.raw_xml(15, 250, false, Some(&next)).await {
++            Ok((code, reply)) => {
++                if page == 0 {
++                    say!("[page 1] status {code}\n{}", short(&reply));
++                }
++                let items = tags(&reply, "FileInfo");
++                if items.is_empty() {
++                    say!("[search end] {} pages, last status {code}", page + 1);
++                    break;
++                }
++                for it in items {
++                    let name = tags(it, "Id").first().or(tags(it, "name").first()).map(|s| s.to_string()).unwrap_or_default();
++                    let size = tags(it, "fileSize")
++                        .first()
++                        .and_then(|v| v.trim().parse().ok())
++                        .unwrap_or((num(it, "sizeH") as u64) << 32 | num(it, "sizeL") as u64);
++                    if let (Some(a), Some(b)) = (time_of(it, "startTime"), time_of(it, "endTime")) {
++                        out.push((name, a, b, size));
++                    }
++                }
++            }
++            Err(e) => {
++                say!("[page {}] error: {e}", page + 1);
++                break;
++            }
++        }
++    }
++    match cam.raw_xml(16, 250, false, Some(&next)).await {
++        Ok((code, _)) => say!("[close search] status {code}"),
++        Err(e) => say!("[close search] error: {e}"),
++    }
++    out
++}
++
++fn analyse(data: &[u8]) {
++    let count = |magic: &[u8]| data.windows(magic.len()).filter(|w| *w == magic).count();
++    println!("[data] {} bytes", data.len());
++    println!("[data] first 48 bytes: {:02x?}", &data[..data.len().min(48)]);
++    println!("[data] info headers {}", count(b"1001") + count(b"1002"));
++    println!("[data] H264 key {} / other {}", count(b"00dcH264"), count(b"01dcH264"));
++    println!("[data] H265 key {} / other {}", count(b"00dcH265"), count(b"01dcH265"));
++    println!("[data] audio AAC {} / ADPCM {}", count(b"05wb"), count(b"01wb"));
++}
++
++async fn run(cam: &BcCamera, today: (u32, u32, u32), ch: u8) {
++    let (year, month, _) = today;
++    println!("probe: channel {ch}, today {year}-{month:02}-{:02}", today.2);
++    let own = match cam.uid().await {
++        Ok(u) => format!("\n<uid>{u}</uid>"),
++        Err(e) => {
++            println!("[uid] error: {e}");
++            String::new()
++        }
++    };
++    for (label, uid) in [("without uid", String::new()), ("with uid", own)] {
++        println!("\n===== {label} =====");
++        let previous = if month == 1 { (year - 1, 12) } else { (year, month - 1) };
++        let mut found = None;
++        for (y, m) in [(year, month), previous] {
++            if let Some(d) = days(cam, ch, &uid, y, m).await.iter().max() {
++                // dayType index starts at 0
++                found = Some((y, m, d + 1));
++                break;
++            }
++        }
++        let day = found.unwrap_or(today);
++        let mut list = files(cam, ch, &uid, day).await;
++        if list.is_empty() && day != today {
++            list = files(cam, ch, &uid, today).await;
++        }
++        println!("[files] {}", list.len());
++        for f in list.iter().rev().take(8) {
++            println!("  {:?} -> {:?}  {} bytes  {}", f.1, f.2, f.3, f.0);
++        }
++        // the one before the last is surely finished
++        let Some(file) = list.iter().rev().nth(1).or(list.first()) else {
++            continue;
++        };
++        let mut got = false;
++        for stream in ["subStream"] {
++            let a = file.1;
++            let s = a.3 * 3600 + a.4 * 60 + a.5 + 20;
++            let b = if s >= 86400 { file.2 } else { (a.0, a.1, a.2, s / 3600, s / 60 % 60, s % 60) };
++            let xml = body(format!(
++                "<FileInfoList version=\"1.1\">\n<FileInfo>{uid}\n<logicChnBitmap>255</logicChnBitmap>\n<channelId>{ch}</channelId>\n<supportSub>{}</supportSub>\n<streamType>{stream}</streamType>\n{}</FileInfo>\n</FileInfoList>\n",
++                u8::from(stream == "subStream"),
++                range(a, b)
++            ));
++            println!("\n[download {stream} {:?} -> {:?}]", a, b);
++            let started = std::time::Instant::now();
++            match cam.raw_download(ch + 1, &xml, 40_000_000, 60).await {
++                Ok((data, notes)) => {
++                    for n in notes {
++                        println!("  {}", short(&n));
++                    }
++                    println!("  took {:.1} s", started.elapsed().as_secs_f32());
++                    analyse(&data);
++                    got |= !data.is_empty();
++                }
++                Err(e) => println!("  error: {e}"),
++            }
++        }
++        if got {
++            println!("\nprobe finished ({label}: download works)");
++            return;
++        }
++    }
++    println!("\nprobe finished: no recording data either way");
++}
++
++/// Entry point
++pub(crate) async fn main(opt: Opt, reactor: NeoReactor) -> Result<()> {
++    let mut p = opt.today.split('-').map(|v| v.parse::<u32>());
++    let (Some(Ok(y)), Some(Ok(m @ 1..=12)), Some(Ok(d))) = (p.next(), p.next(), p.next()) else {
++        anyhow::bail!("--today must be YYYY-MM-DD");
++    };
++    let camera = reactor.get(&opt.camera).await?;
++    let ch = opt.channel;
++    let probe = camera.run_stream_task("playback probe", move |cam| {
++        Box::pin(async move {
++            run(cam, (y, m, d), ch).await;
++            Ok(())
++        })
++    });
++    tokio::time::timeout(std::time::Duration::from_secs(240), probe)
++        .await
++        .context("No connection or no end within 4 minutes")?
++}
++
++/// List the recordings of one day: one line per file, `start end` as `HH:MM:SS`
++#[derive(Parser, Debug)]
++pub struct ListOpt {
++    /// Camera name in the config
++    pub camera: String,
++    /// Day, YYYY-MM-DD
++    #[arg(long)]
++    pub day: String,
++    /// Channel, starting at 0
++    #[arg(long, default_value_t = 0)]
++    pub channel: u8,
++}
++
++fn parse_day(s: &str) -> Result<(u32, u32, u32)> {
++    let mut p = s.split('-').map(|v| v.parse::<u32>());
++    match (p.next(), p.next(), p.next()) {
++        (Some(Ok(y)), Some(Ok(m @ 1..=12)), Some(Ok(d @ 1..=31))) => Ok((y, m, d)),
++        _ => anyhow::bail!("bad date, expected YYYY-MM-DD"),
++    }
++}
++fn parse_time(s: &str) -> Result<Time> {
++    // "YYYY-MM-DD HH:MM:SS"
++    let (d, t) = s.split_once(' ').context("bad time, expected 'YYYY-MM-DD HH:MM:SS'")?;
++    let (y, m, day) = parse_day(d)?;
++    let mut p = t.split(':').map(|v| v.parse::<u32>());
++    match (p.next(), p.next(), p.next()) {
++        (Some(Ok(h @ 0..=23)), Some(Ok(mi @ 0..=59)), Some(Ok(se @ 0..=59))) => Ok((y, m, day, h, mi, se)),
++        _ => anyhow::bail!("bad time, expected 'YYYY-MM-DD HH:MM:SS'"),
++    }
++}
++
++pub(crate) async fn list(opt: ListOpt, reactor: NeoReactor) -> Result<()> {
++    QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
++    let day = parse_day(&opt.day)?;
++    let camera = reactor.get(&opt.camera).await?;
++    let ch = opt.channel;
++    let task = camera.run_stream_task("playback list", move |cam| {
++        Box::pin(async move {
++            for f in files(cam, ch, "", day).await {
++                // only the part that belongs to this day
++                let (a, b) = (f.1, f.2);
++                let (a_s, b_s) = (a.3 * 3600 + a.4 * 60 + a.5, b.3 * 3600 + b.4 * 60 + b.5);
++                let a_s = if (a.0, a.1, a.2) < day { 0 } else { a_s };
++                let b_s = if (b.0, b.1, b.2) > day { 86399 } else { b_s };
++                if b_s <= a_s {
++                    continue;
++                }
++                println!("{:02}:{:02}:{:02} {:02}:{:02}:{:02}", a_s / 3600, a_s / 60 % 60, a_s % 60, b_s / 3600, b_s / 60 % 60, b_s % 60);
++            }
++            Ok(())
++        })
++    });
++    tokio::time::timeout(std::time::Duration::from_secs(60), task).await.context("No answer within 60 seconds")?
++}
++
++/// Play one recording range: raw video (Annex B) on stdout, paced like the original
++#[derive(Parser, Debug)]
++pub struct StreamOpt {
++    /// Camera name in the config
++    pub camera: String,
++    /// Start, 'YYYY-MM-DD HH:MM:SS'
++    #[arg(long)]
++    pub from: String,
++    /// End, 'YYYY-MM-DD HH:MM:SS'
++    #[arg(long)]
++    pub to: String,
++    /// Channel, starting at 0
++    #[arg(long, default_value_t = 0)]
++    pub channel: u8,
++}
++
++pub(crate) async fn stream(opt: StreamOpt, reactor: NeoReactor) -> Result<()> {
++    use neolink_core::bcmedia::{codex::BcMediaCodex, model::BcMedia};
++    use tokio::io::AsyncWriteExt;
++    use tokio_util::codec::Decoder;
++    let (a, b) = (parse_time(&opt.from)?, parse_time(&opt.to)?);
++    let ch = opt.channel;
++    let camera = reactor.get(&opt.camera).await?;
++    let xml = body(format!(
++        "<FileInfoList version=\"1.1\">\n<FileInfo>\n<logicChnBitmap>255</logicChnBitmap>\n<channelId>{ch}</channelId>\n<supportSub>1</supportSub>\n<streamType>subStream</streamType>\n{}</FileInfo>\n</FileInfoList>\n",
++        range(a, b)
++    ));
++    let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(64);
++    let producer = camera.run_stream_task("playback stream", move |cam| {
++        let (xml, tx) = (xml.clone(), tx.clone());
++        Box::pin(async move {
++            cam.raw_download_stream(ch + 1, &xml, tx, 4 * 3600).await?;
++            Ok(())
++        })
++    });
++    let consumer = async {
++        let mut codec = BcMediaCodex::new(false);
++        let mut buf = bytes::BytesMut::new();
++        let mut out = tokio::io::stdout();
++        let mut clock: Option<(std::time::Instant, u32)> = None;
++        while let Some(chunk) = rx.recv().await {
++            buf.extend_from_slice(&chunk);
++            while let Some(frame) = codec.decode(&mut buf)? {
++                let (us, data) = match frame {
++                    BcMedia::Iframe(f) => (f.microseconds, f.data),
++                    BcMedia::Pframe(f) => (f.microseconds, f.data),
++                    _ => continue,
++                };
++                // pace the output to the recording's own clock (never faster than real time)
++                let (t0, us0) = *clock.get_or_insert((std::time::Instant::now(), us));
++                let due = std::time::Duration::from_micros(us.wrapping_sub(us0) as u64);
++                if due < std::time::Duration::from_secs(3600) {
++                    if let Some(wait) = due.checked_sub(t0.elapsed()) {
++                        tokio::time::sleep(wait).await;
++                    }
++                }
++                if out.write_all(&data).await.is_err() || out.flush().await.is_err() {
++                    return Ok::<(), anyhow::Error>(());
++                }
++            }
++        }
++        Ok(())
++    };
++    tokio::select! {
++        r = consumer => r,
++        r = producer => r.map(|_| ()),
++    }
++}

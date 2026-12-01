@@ -15,6 +15,7 @@ Unofficial project, not affiliated with or endorsed by Reolink or LG. **app by D
 - Full-screen single camera, switch with left/right
 - Split screen with up to 4 cameras, also mixed from different NVRs
 - Several locations (up to 9 NVRs, up to 36 channels each)
+- **Recordings** playback from the NVR (blue button): pick a day and a recording, pause, jump ±5 min, progress bar. Works, but not equally well on every NVR, see Limits
 - Rename, reorder and hide cameras; every NVR has its own list
 - Show or hide the camera name on the picture
 - Sign-in screen on first start, remote button help built in
@@ -27,16 +28,17 @@ Unofficial project, not affiliated with or endorsed by Reolink or LG. **app by D
 | Red | Split screen with the current camera. In split screen: choose cameras |
 | Green | Settings |
 | Yellow | Rename the camera on screen |
-| Left / Right | Previous / next camera |
-| OK | Camera list |
+| Blue | Recordings of the current camera. While playing: back to live |
+| Left / Right | Previous / next camera. While playing a recording: jump 5 min |
+| OK | Camera list. While playing a recording: pause / play |
 | Back | Step back; on the last screen asks before closing |
 
 ## Tested on
 | | |
 |---|---|
 | TV | LG OLED65C11LB (C1), webOS 6.5.3-47, rooted, Homebrew Channel |
-| NVR | Reolink RLN16-410 |
-| NVR | Reolink NVS4 |
+| NVR | Reolink RLN16-410 (live view; recordings too slow) |
+| NVR | Reolink NVS4 (recordings play almost in real time) |
 | Computer used for installing | macOS |
 
 The author uses a Croatian build made from the same source and reports that it works. The English
@@ -50,8 +52,8 @@ versions and NVR models are untested. Reports are welcome in Issues.
 - Your NVR's UID, user name and password
 - Internet access for the TV and the NVR
 
-## Install from the TV (Homebrew Channel) - beta
-No computer needed. **This method is new and has not yet been confirmed on a real TV.**
+## Install from the TV (Homebrew Channel)
+No computer needed.
 1. Open Homebrew Channel → Settings → **Add repository** and enter:
    ```
    https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/hb/apps.json
@@ -87,7 +89,9 @@ To update, download the new version and run `install.sh` again. Your saved camer
 | ![Names and order](docs/screenshots/09-names-and-order.jpg) Names and order | ![Exit](docs/screenshots/10-exit.jpg) Exit question |
 
 ## Limits
-- Live view only: no sound, no recordings, no PTZ control
+- No sound and no PTZ control
+- Recordings are downloaded from the NVR over the internet relay, and the speed depends on the NVR. On an NVS4 they play almost in real time. On an RLN16-410 they were too slow to watch (H.265 main stream, a fraction of the needed speed). Starting a recording takes about 20 seconds. Pause keeps the connection for about 45 seconds, after that it starts again from the same minute
+- Recordings are played at up to 10 pictures per second, without sound
 - Uses the camera sub-stream (lower resolution)
 - Split screen is a series of still frames, about 8 per second
 - Channel names are not read from the NVR

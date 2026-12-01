@@ -35,6 +35,44 @@ mjstop() {
   done
 }
 
+# recordings: list of one day, and playback of a time range as MJPEG on port 9105
+# (live services are stopped first: the NVR serves one thing at a time)
+pbkanal() {
+  case "$1" in n[1-9]c[1-9]|n[1-9]c[1-3][0-9]) ;; *) return 1 ;; esac
+  echo $(( ${1#*c} - 1 ))
+}
+pbdan() { case "$1" in 20[0-9][0-9]-[01][0-9]-[0-3][0-9]) ;; *) return 1 ;; esac; }
+pbvrijeme() { case "$1" in 20[0-9][0-9]-[01][0-9]-[0-3][0-9]_[0-2][0-9]:[0-5][0-9]:[0-5][0-9]) ;; *) return 1 ;; esac; }
+pbstop() {
+  for f in pbff.pid pbnl.pid; do
+    [ -f "$f" ] || continue
+    p="$(cat "$f")"
+    grep -qE 'ffmpeg|neolink' "/proc/$p/cmdline" 2>/dev/null && kill -9 "$p"
+    rm -f "$f"
+  done
+  rm -f pb.fifo
+}
+pblist() {
+  kan="$(pbkanal "$1")" && pbdan "$2" || return 1
+  ugasi; pbstop
+  [ -f neolink.toml ] || gen
+  "$D/neolink" playback-list --config "$D/neolink.toml" "$1" --day "$2" --channel "$kan" 2>/tmp/djbcctv-pblist.log
+}
+pbplay() {
+  kan="$(pbkanal "$1")" && pbvrijeme "$2" && pbvrijeme "$3" || return 1
+  od="$(echo "$2" | tr _ ' ')"; do_="$(echo "$3" | tr _ ' ')"
+  ugasi; pbstop
+  mkfifo pb.fifo || return 1
+  nohup "$D/ffmpeg" -nostdin -loglevel error -fflags nobuffer -probesize 32768 -analyzeduration 0 \
+    -use_wallclock_as_timestamps 1 -i "$D/pb.fifo" -an -vf "fps=10,scale='min(960,iw)':-2" -q:v 6 -threads 1 \
+    -headers "Access-Control-Allow-Origin: *$CRLF" \
+    -listen 1 -f mpjpeg "http://127.0.0.1:9105" > /tmp/djbcctv-pbff.log 2>&1 < /dev/null &
+  echo $! > pbff.pid
+  nohup "$D/neolink" playback-stream --config "$D/neolink.toml" "$1" --from "$od" --to "$do_" --channel "$kan" \
+    > "$D/pb.fifo" 2>/tmp/djbcctv-pbnl.log < /dev/null &
+  echo $! > pbnl.pid
+}
+
 # NVRs: one file nvr/<id>.conf each; Neolink and go2rtc configs are generated from them
 gen() {
   umask 077
@@ -111,8 +149,11 @@ case "$1" in
   nvr-del) provjeri_id "$2"; rm -f "nvr/$2.conf"; ugasi; gen && upali ;;
   mj) mj "$2" "$3" ;;
   mjstop) mjstop ;;
+  pblist) pblist "$2" "$3" ;;
+  pbplay) pbplay "$2" "$3" "$4" ;;
+  pbstop) pbstop ;;
   split) shift; mjstop; i=1; for k in "$@"; do mj "$i" "$k"; i=$((i + 1)); done ;;
   start) upali ;;
   stop) ugasi ;;
-  *) echo "start|stop|split|mj|mjstop|nvr-list|nvr-save|nvr-del" >&2; exit 1 ;;
+  *) echo "start|stop|split|mj|mjstop|pblist|pbplay|pbstop|nvr-list|nvr-save|nvr-del" >&2; exit 1 ;;
 esac
