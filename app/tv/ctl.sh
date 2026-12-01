@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts/stops Neolink and go2rtc on the TV. Both listen on the TV only (127.0.0.1).
-D=/media/developer/djbcctv
+D=${DJB_DIR:-/media/developer/djbcctv}
 export HOME="$D"
 cd "$D" || exit 1
 

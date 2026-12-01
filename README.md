@@ -50,7 +50,17 @@ versions and NVR models are untested. Reports are welcome in Issues.
 - Your NVR's UID, user name and password
 - Internet access for the TV and the NVR
 
-## Install
+## Install from the TV (Homebrew Channel) - beta
+No computer needed. **This method is new and has not yet been confirmed on a real TV.**
+1. Open Homebrew Channel → Settings → **Add repository** and enter:
+   ```
+   https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/hb/apps.json
+   ```
+2. Find **DjB CCTV** in the app list and install it.
+3. Open it. On first start it downloads Neolink, go2rtc and FFmpeg (about 25 MB, checksums verified),
+   then shows the sign-in screen.
+
+## Install from a computer (SSH)
 1. Download this repository (**Code → Download ZIP**) and unpack it.
 2. Download `neolink` from [Releases](../../releases) and put it in the same folder as `install.sh`.
    (Or build it yourself with `build-neolink.sh`.)

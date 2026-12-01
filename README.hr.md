@@ -46,7 +46,16 @@ Autor koristi hrvatsku inačicu složenu iz istog koda i potvrđuje da radi. Ovd
 - UID, korisničko ime i lozinka NVR-a
 - Internet na strani TV-a i NVR-a
 
-## Instalacija
+## Instalacija s TV-a (Homebrew Channel) - beta
+Bez računala. **Ovaj način je nov i još nije potvrđen na pravom televizoru.**
+1. Homebrew Channel → Settings → **Add repository** i upiši:
+   ```
+   https://raw.githubusercontent.com/DjBeNI/DjB-CCTV/main/hb/apps.json
+   ```
+2. Na popisu aplikacija instaliraj **DjB CCTV**.
+3. Otvori je. Pri prvom paljenju sama skida Neolink, go2rtc i FFmpeg (oko 25 MB, uz provjeru), pa prikazuje prijavu.
+
+## Instalacija s računala (SSH)
 1. Skini repozitorij (**Code → Download ZIP**) i raspakiraj.
 2. S [Releases](../../releases) skini `neolink` i stavi ga u istu mapu gdje je `install.sh`.
 3. Na TV-u u postavkama Homebrew Channela uključi SSH i zapiši IP adresu TV-a.

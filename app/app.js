@@ -8,6 +8,10 @@ var MAX = 4, MAX_NVR = 9, MAX_KANALA = 36;
 
 var TEKST = {
   en: {
+    pripNaslov: 'Preparing the TV',
+    pripTekst: 'First start: downloading the programs the app needs (about 25 MB).',
+    pripGreska: 'Preparation failed. Check that the TV is rooted and online.',
+    pripOpet: 'OK: try again · Back: close',
     imeDa: 'Camera name on picture: yes',
     imeNe: 'Camera name on picture: no',
     izlazPitanje: 'Close the app?',
@@ -72,6 +76,10 @@ var TEKST = {
     jezik: 'Language: English',
   },
   hr: {
+    pripNaslov: 'Pripremam TV',
+    pripTekst: 'Prvo paljenje: skidam programe koji trebaju aplikaciji (oko 25 MB).',
+    pripGreska: 'Priprema nije uspjela. Provjeri je li TV rootan i spojen na internet.',
+    pripOpet: 'OK: pokušaj ponovo · Natrag: izlaz',
     imeDa: 'Ime kamere na slici: da',
     imeNe: 'Ime kamere na slici: ne',
     izlazPitanje: 'Zatvoriti aplikaciju?',
@@ -215,6 +223,8 @@ function el(tag, cls, text) {
 
 /* ---------- services on the TV ---------- */
 var mostovi = [], zadnjiStart = 0;
+var SETUP = 'sh /media/developer/apps/usr/palm/applications/com.djbeni.djbcctv/tv/setup.sh';
+var spremno = false, pripGreska = false, pripTimer = null;
 function naTv(naredba, gotovo) {
   if (!window.PalmServiceBridge) return;
   var m = new PalmServiceBridge();
@@ -230,9 +240,50 @@ function naTv(naredba, gotovo) {
   m.call('luna://org.webosbrew.hbchannel.service/exec', JSON.stringify({ command: CTL + naredba }));
 }
 function pokreniServise() {
-  if (Date.now() - zadnjiStart < 15000) return;
+  if (!spremno || Date.now() - zadnjiStart < 15000) return;
   zadnjiStart = Date.now();
   naTv('start');
+}
+
+/* first start: the TV downloads the helper programs (see tv/setup.sh) */
+function pripremi(nastavi, opet) {
+  if (!window.PalmServiceBridge) { spremno = true; return nastavi(); }
+  clearTimeout(pripTimer);
+  pripGreska = false;
+  var m = new PalmServiceBridge(), javljeno = false;
+  mostovi.push(m);
+  function odgovor(red) {
+    if (javljeno) return;
+    javljeno = true;
+    clearTimeout(rok);
+    if (red === 'ready') {
+      spremno = true;
+      document.getElementById('priprema').style.display = 'none';
+      return nastavi();
+    }
+    var busy = red.indexOf('busy:') === 0;
+    pripGreska = !busy;
+    prikaziPripremu(red.split(':')[1] || '', red);
+    if (busy) pripTimer = setTimeout(function () { pripremi(nastavi); }, 2000);
+    else ponovnaPriprema = function () { pripremi(nastavi, true); };
+  }
+  var rok = setTimeout(function () { odgovor(''); }, 30000);
+  m.onservicecallback = function (msg) {
+    var r = {};
+    try { r = JSON.parse(msg); } catch (e) {}
+    odgovor(r.returnValue === false ? '' : String(r.stdoutString || '').trim());
+  };
+  m.call('luna://org.webosbrew.hbchannel.service/exec', JSON.stringify({ command: SETUP + (opet ? ' retry' : '') }));
+}
+var ponovnaPriprema = null;
+function prikaziPripremu(korak) {
+  var p = document.getElementById('priprema');
+  p.textContent = '';
+  p.appendChild(el('h2', '', T('pripNaslov')));
+  p.appendChild(el('p', '', pripGreska ? T('pripGreska') : T('pripTekst')));
+  p.appendChild(el('p', 'korak', korak === 'start' ? '…' : korak));
+  if (pripGreska) p.appendChild(el('p', '', T('pripOpet')));
+  p.style.display = 'flex';
 }
 
 // which NVRs are stored on the TV (the password is never read back)
@@ -871,6 +922,13 @@ document.addEventListener('keydown', function (e) {
     else if (k === 461 || k === 27) odgovorIzlaz(false);
     return;
   }
+  if (!spremno) {
+    // nothing else works until the TV is prepared
+    e.preventDefault();
+    if (pripGreska && k === 13) { pripGreska = false; ponovnaPriprema(); }
+    else if (k === 461 || k === 27) pitajZaIzlaz();
+    return;
+  }
   uputa();
   if (u && u.tagName === 'INPUT') {
     // while typing, keys go to the field; OK/Back/up/down finish editing
@@ -911,8 +969,8 @@ document.addEventListener('visibilitychange', function () {
   if (document.hidden) {
     clearTimeout(cekanje);
     plocice.forEach(function (t) { t.ugasi(); });
-    naTv('mjstop');
-  } else {
+    if (spremno) naTv('mjstop');
+  } else if (spremno) {
     pokreniServise();
     if (gledam.length) prikazi(gledam);
   }
@@ -920,10 +978,12 @@ document.addEventListener('visibilitychange', function () {
 
 tekstovi();
 pokaziImena();
-pokreniServise();
-ucitajNvr(function () {
-  var k = koristene();
-  jedna(k.indexOf(post.zadnja) >= 0 ? post.zadnja : k[0]);
-  uputa();
+pripremi(function () {
+  pokreniServise();
+  ucitajNvr(function () {
+    var k = koristene();
+    jedna(k.indexOf(post.zadnja) >= 0 ? post.zadnja : k[0]);
+    uputa();
+  });
 });
 setTimeout(makniUvod, 2800);
